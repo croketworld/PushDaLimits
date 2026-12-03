@@ -5,17 +5,17 @@
 **Project:** PushDaLimits<br>
 **Purpose:** Local Git/GitHub workflow coordination for AI coding agents<br>
 **License:** MIT<br>
-**Status:** Phase 0 complete; Phase 1 is next<br>
+**Status:** Phase 1 — Application foundation in progress<br>
 **Last reviewed:** 2026-12-03
 
 ## Current state at a glance
 
 - A Visual Studio solution and .NET 11 console shell exist.
-- The CLI builds and starts, then prints a bootstrap notice.
-- No Git inspection, GitHub integration, agent request processing, test runner, MCP server, or skills installer exists yet.
+- The CLI still prints a bootstrap notice; an xUnit v3 test project is now part of the solution.
+- No Git inspection, GitHub integration, agent request processing, MCP server, or skills installer exists yet. The xUnit runner is wired, but product behavior tests are being added with the Phase 1 core.
 - Phase 0 has been committed locally. The initial commit is visible in the local Git log.
-- The GitHub repository is the intended public remote. The remote had no refs when checked on 2026-12-03. No push has been made.
-- The next implementation phase is Phase 1: application foundation.
+- Development continues on the local dev branch. This agent creates local commits only and does not push.
+- Phase 1 is active. The next implementation step is the Core configuration and project-registration model with validation tests.
 
 Treat the current code as a scaffold. Do not describe planned behavior as available functionality.
 
@@ -45,6 +45,7 @@ Treat the current code as a scaffold. Do not describe planned behavior as availa
 
 ## Documentation map
 
+- [README template](README_TEMPLATE.md) — reusable public README structure adapted for CroketWorld tools.
 - [Project brief](PROJECT_BRIEF.md) — audience, goals, constraints, and product scope.
 - [Technical Design Document and TDD strategy](TDD.md) — architecture, contracts, test plan, and MCP/skills integration rules.
 - [Development roadmap](ROADMAP.md) — twelve detailed phases and acceptance gates.
@@ -60,6 +61,7 @@ At repository root:
 - CONTRIBUTING.md explains local development and phase completion.
 - PushDaLimits.sln is the Visual Studio solution.
 - PushDaLimits.Cli is the current console scaffold.
+- PushDaLimits.UnitTests contains the xUnit v3/VSTest test project.
 
 ## Project principles
 

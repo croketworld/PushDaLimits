@@ -18,3 +18,6 @@ TestResults/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local package cache
+.nuget/

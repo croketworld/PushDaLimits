@@ -51,7 +51,7 @@ The product is a local .NET console application for project registration, Git st
 | PushDaLimits.Core | Use cases, policy, models, validation, port interfaces | Foundation |
 | PushDaLimits.Infrastructure | Git process, GitHub client, configuration, exchange files, test runner | By feature |
 | PushDaLimits.Mcp | Local MCP host and protocol adapters | After operational core |
-| tests/PushDaLimits.Core.Tests | Fast deterministic unit tests | Foundation |
+| PushDaLimits.UnitTests | Fast deterministic unit tests with xUnit v3 and the VSTest adapter | Foundation |
 | tests/PushDaLimits.IntegrationTests | Temp Git repositories, file exchange, mock HTTP | By feature |
 | skills/pushdalimits-git/SKILL.md | Portable workflow instructions | Agent integration |
 
@@ -159,7 +159,7 @@ Use generated temporary repositories and fixed commit graphs for ahead/behind sc
 
 ### Phase gate commands
 
-The exact command list is finalized once test projects exist. The intended gate is restore, Release build, full test suite, formatting/analyzer check, and a manual CLI smoke run. Do not mark a phase complete when a required command failed; record a justified skip rather than silently omitting it.
+The foundation test project is PushDaLimits.UnitTests. The intended phase gate is restore, Release build, full test suite, formatting/analyzer check, and a manual CLI smoke run. Do not mark a phase complete when a required command failed; record a justified skip rather than silently omitting it.
 
 ## 12. Security and reliability
 

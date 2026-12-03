@@ -5,6 +5,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PushDaLimits.Cli", "PushDaLimits.Cli\PushDaLimits.Cli.csproj", "{AA16D609-D887-4E98-9748-D32B9F0BDC60}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PushDaLimits.UnitTests", "PushDaLimits.UnitTests\PushDaLimits.UnitTests.csproj", "{3FED4A61-CD12-477F-BC48-C2A0E44323B9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -27,6 +29,18 @@ Global
 		{AA16D609-D887-4E98-9748-D32B9F0BDC60}.Release|x64.Build.0 = Release|Any CPU
 		{AA16D609-D887-4E98-9748-D32B9F0BDC60}.Release|x86.ActiveCfg = Release|Any CPU
 		{AA16D609-D887-4E98-9748-D32B9F0BDC60}.Release|x86.Build.0 = Release|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Debug|x64.Build.0 = Debug|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Debug|x86.Build.0 = Debug|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Release|x64.ActiveCfg = Release|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Release|x64.Build.0 = Release|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Release|x86.ActiveCfg = Release|Any CPU
+		{3FED4A61-CD12-477F-BC48-C2A0E44323B9}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

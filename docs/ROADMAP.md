@@ -16,7 +16,7 @@ Each code phase follows the red / green / refactor cycle in [TDD.md](TDD.md). Do
 | Phase | Name | Gate | Status |
 |---|---|---|---|
 | 0 | Charter and repository bootstrap | Public-ready skeleton, documentation, MIT license, Visual Studio solution, local origin configured | Complete |
-| 1 | Application foundation | Core, project registry, CLI/menu shell, validated config | Planned |
+| 1 | Application foundation | Core, project registry, CLI/menu shell, validated config | In progress |
 | 2 | Local Git state | Reliable repo, branch, dirty, upstream, and ahead/behind snapshots | Planned |
 | 3 | Agent exchange and Markdown state | Versioned inbox, reports, validation, idempotent processing | Planned |
 | 4 | Test profiles and result history | Safe configured tests tied to exact commit SHA | Planned |

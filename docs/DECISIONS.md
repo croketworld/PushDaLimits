@@ -14,6 +14,7 @@ This page records decisions that guide implementation. A decision is changed thr
 | ADR-0006 | Package Agent Skills separately and add client-specific setup support | Accepted |
 | ADR-0007 | Maintain requested external docs plus a public repository copy | Accepted |
 | ADR-0008 | Make remote mutations policy-controlled, explicit, and auditable | Accepted |
+| ADR-0009 | Use xUnit v3 with the VSTest adapter | Accepted |
 
 ## ADR-0001: One application core with multiple adapters
 
@@ -78,3 +79,10 @@ This page records decisions that guide implementation. A decision is changed thr
 **Decision:** Separate read-only and mutating capabilities. Every mutating action must be enabled by project policy, tied to a registered project and expected SHA, idempotent where possible, and recorded. Dry-run is available. Non-interactive mode does not silently bypass policy.
 
 **Consequences:** The CLI can be automated while still failing closed for disallowed or stale actions. Merge, force push, remote reset, and branch deletion remain outside the initial release.
+## ADR-0009: xUnit v3 with the VSTest adapter
+
+**Context:** The project needs deterministic unit tests that run from the .NET CLI and are discoverable in Visual Studio Test Explorer.
+
+**Decision:** Use xUnit v3 with xunit.runner.visualstudio and Microsoft.NET.Test.Sdk. Keep unit tests in PushDaLimits.UnitTests; add a separate integration-test project when filesystem, Git process, or HTTP boundaries need it.
+
+**Consequences:** dotnet test and Visual Studio use the same test suite. Tests must remain isolated from personal credentials, real repositories, and live GitHub state.

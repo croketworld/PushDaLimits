@@ -1,79 +1,88 @@
-# PushDaLimits
+# PushDaLimits — Git workflows for AI coding agents
 
 <p align="center">
-  <strong>Keep agents focused on code. Let PushDaLimits handle the Git workflow.</strong>
+  <strong>Keep agents focused on code. Handle repository state and delivery locally.</strong>
 </p>
 
 <p align="center">
-  A local-first .NET console application for coordinating Git and GitHub work across AI coding agents.
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <a href="https://dotnet.microsoft.com/"><img alt=".NET 11" src="https://img.shields.io/badge/.NET-11.0-512BD4"></a>
 </p>
 
-> **Project status: bootstrap / early development.** The repository contains the Visual Studio solution, project charter, technical design, and phased roadmap. Git and GitHub automation is not implemented yet.
+> **Early development:** PushDaLimits is in Phase 1. This build contains the console scaffold and xUnit test project; project registration and configuration are the next implementation steps. Git and GitHub workflows are planned.
 
-## Why PushDaLimits?
+## What is PushDaLimits?
 
-AI coding agents are good at changing code, but they can spend time and context checking branches, commits, test results, and pull requests. PushDaLimits is being designed to handle that repeatable workflow locally and give agents a compact, current project summary.
+PushDaLimits is a local-first .NET console application for coordinating Git and GitHub work across AI coding agents. It is designed to inspect local repository state, run configured checks, and give agents concise, commit-specific Markdown reports so they can spend their context on the requested code change.
 
-Agents remain responsible for making local commits. PushDaLimits will inspect those commits and, according to configured policy and explicit requests, coordinate tests and GitHub operations.
+Agents will create commits in the local repository. PushDaLimits will detect those commits and coordinate approved follow-up operations; it will not create or rewrite commits.
 
-## Planned capabilities
+## Key features
+
+The roadmap includes:
 
 - Register local projects and their agent-exchange directories.
-- Inspect working-tree changes, branches, upstream divergence, and local commits waiting to be pushed.
-- Publish concise Markdown state and test reports for agents to read.
-- Process validated, structured requests written by agents in Markdown files.
-- Run named, project-configured test profiles and record results against a commit SHA.
-- Read GitHub pull request, review, and CI status; later, perform explicitly enabled push and pull request actions.
-- Provide both an interactive console menu and scriptable, non-interactive commands with JSON output.
-- After the core application is operational, expose its existing use cases through a local MCP server and distribute portable Agent Skills with client-specific setup support.
+- Report working-tree changes and commits that are ahead of the configured upstream.
+- Publish compact Markdown state and test results for agents to read.
+- Process versioned, validated requests written by agents in Markdown.
+- Run project-owned test profiles and associate every result with the exact commit SHA.
+- Read pull request, review, and CI status from GitHub.
+- Push existing commits and manage pull requests when project policy allows.
+- Provide the same operations through an interactive menu, non-interactive CLI, and a local MCP server.
+- Distribute portable Agent Skills with setup support for compatible agent clients.
 
-See the [project index](docs/INDEX.md) for the current state and the full plan.
+These capabilities will be marked as implemented here as they land. For the live phase and acceptance gates, start with the [project index](docs/INDEX.md) and [roadmap](docs/ROADMAP.md).
 
-## Quick start
-
-### Requirements
+## Prerequisites
 
 - .NET 11 SDK.
-- Visual Studio with .NET 11 support, or the .NET CLI.
-- Git for Windows (or Git on your platform) for the planned repository operations.
+- Visual Studio with .NET 11 support, or any editor with the .NET CLI.
+- Git for the planned repository operations.
 
-### Build the current scaffold
+## Build and run
 
 From the repository root:
 
-<pre><code>dotnet build PushDaLimits.sln
-dotnet run --project PushDaLimits.Cli</code></pre>
+~~~bash
+dotnet restore PushDaLimits.sln
+dotnet build PushDaLimits.sln
+dotnet test PushDaLimits.sln
+dotnet run --project PushDaLimits.Cli
+~~~
 
-The current executable prints a bootstrap message. Git/GitHub features will be added in the roadmap phases.
+Open <strong>PushDaLimits.sln</strong> in Visual Studio, set <strong>PushDaLimits.Cli</strong> as the startup project, and press F5 to debug.
 
-### Debug in Visual Studio
+At this stage the console reports that the application is under development. The project-registration and configuration commands are being implemented in Phase 1.
 
-Open <strong>PushDaLimits.sln</strong>, select <strong>PushDaLimits.Cli</strong> as the startup project, and press F5. The solution uses the standard Visual Studio solution format and keeps the command-line project separate from the application core planned for later phases.
+## Project layout
+
+~~~text
+PushDaLimits.sln
+PushDaLimits.Cli/            Console entry point (current scaffold)
+PushDaLimits.UnitTests/      xUnit v3 unit tests (VSTest-compatible)
+PushDaLimits.Core/           Application use cases and policy (Phase 1)
+PushDaLimits.Infrastructure/ Local configuration and external adapters (introduced by feature)
+docs/                        Design, current state, agent contract, and roadmap
+~~~
 
 ## Agent integration
 
-The planned integration has two complementary parts:
+The intended integration has two layers:
 
-1. A local MCP server will expose narrow, typed project and Git workflow tools, using the same application services as the CLI.
-2. Portable Agent Skills will teach agents when and how to use those tools. A small adapter or documented setup may be needed for each agent because MCP standardizes tool access, while skill discovery and installation remain client-specific.
+1. A local MCP server will provide typed tools and project-state resources.
+2. Portable Agent Skills will explain when and how agents should use those tools.
 
-The first release will favor local stdio transport and least-privilege operations. See [TDD: Agent integration](docs/TDD.md#13-mcp-and-agent-skills-integration) for the design and [Roadmap](docs/ROADMAP.md) for its planned position after the core is operational.
+MCP tool access and skill installation are separate concerns. Setup support will be adapted to each agent client that documents a compatible installation path. See [the technical design](docs/TDD.md#13-mcp-and-agent-skills-integration).
 
 ## Documentation
 
 - [Start here: project index](docs/INDEX.md)
-- [Project brief](docs/PROJECT_BRIEF.md)
-- [Technical Design Document and TDD strategy](docs/TDD.md)
-- [Phased roadmap and acceptance gates](docs/ROADMAP.md)
+- [Technical design and TDD strategy](docs/TDD.md)
+- [Phased roadmap](docs/ROADMAP.md)
 - [Current development status](docs/STATUS.md)
 - [Architecture overview](docs/ARCHITECTURE.md)
 - [Agent exchange contract](docs/AGENT_EXCHANGE.md)
-- [Architecture decisions](docs/DECISIONS.md)
-- [Contribution and development guide](CONTRIBUTING.md)
-
-## Documentation location
-
-A local working copy of the documentation is maintained outside the repository. A synchronized copy lives under <strong>docs/</strong> so the public GitHub project remains self-contained and links work for every contributor. Update both copies at each phase boundary; only the repository copy is committed.
+- [Contributing guide](CONTRIBUTING.md)
 
 ## License
 
