@@ -105,7 +105,7 @@ public sealed class GitRepositoryDiscovery : IRepositoryDiscovery
                 cancellationToken);
         }
 
-        while (pending.TryDequeue(out var current) && !isTruncated)
+        while (pending.TryDequeue(out var current))
         {
             cancellationToken.ThrowIfCancellationRequested();
             directoriesVisited++;
@@ -167,7 +167,7 @@ public sealed class GitRepositoryDiscovery : IRepositoryDiscovery
     private async Task<DiscoveredRepository?> TryResolveRepositoryAsync(
         string path,
         int depth,
-        ICollection<string> warnings,
+        List<string> warnings,
         CancellationToken cancellationToken)
     {
         var gitPath = Path.Combine(path, ".git");
@@ -191,7 +191,7 @@ public sealed class GitRepositoryDiscovery : IRepositoryDiscovery
         }
 
         var resolvedRoot = Path.TrimEndingDirectorySeparator(
-            Path.GetFullPath(result.StandardOutput.TrimEnd('\r', '\n')));
+            Path.GetFullPath(TrimLineEnding(result.StandardOutput)));
         if (!PathComparer.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), resolvedRoot))
         {
             AddWarning(warnings, $"Skipped Git marker at '{path}' because it resolves to a different working-tree root.");
@@ -206,7 +206,7 @@ public sealed class GitRepositoryDiscovery : IRepositoryDiscovery
         int depth,
         Queue<(string Path, int Depth)> pending,
         ref int directoriesScheduled,
-        ICollection<string> warnings,
+        List<string> warnings,
         ref bool isComplete,
         ref bool isTruncated,
         CancellationToken cancellationToken)
@@ -254,15 +254,28 @@ public sealed class GitRepositoryDiscovery : IRepositoryDiscovery
         }
     }
 
-    private static void AddWarning(ICollection<string> warnings, string warning)
+    private static void AddWarning(List<string> warnings, string warning)
     {
-        if (warnings.Count < MaximumWarnings)
+        if (warnings.Count < MaximumWarnings - 1)
         {
             warnings.Add(warning);
         }
-        else if (warnings.Count == MaximumWarnings)
+        else if (warnings.Count == MaximumWarnings - 1)
         {
             warnings.Add("Additional discovery warnings were omitted.");
         }
+    }
+
+    private static string TrimLineEnding(string value)
+    {
+        if (value.EndsWith("\r\n", StringComparison.Ordinal))
+        {
+            return value[..^2];
+        }
+
+        return value.EndsWith('\r', StringComparison.Ordinal)
+            || value.EndsWith('\n', StringComparison.Ordinal)
+            ? value[..^1]
+            : value;
     }
 }

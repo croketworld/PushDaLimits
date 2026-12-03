@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace PushDaLimits.Core.Configuration;
 
 public sealed record AppConfiguration
@@ -7,5 +9,5 @@ public sealed record AppConfiguration
     [System.Text.Json.Serialization.JsonRequired]
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
-    public List<ProjectRegistration> Projects { get; init; } = [];
+    public Collection<ProjectRegistration> Projects { get; init; } = new();
 }

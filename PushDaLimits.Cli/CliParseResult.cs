@@ -1,6 +1,6 @@
 namespace PushDaLimits.Cli;
 
-public sealed record CliParseResult(CliCommand? Command, string? Error)
+internal sealed record CliParseResult(CliCommand? Command, string? Error)
 {
     public bool IsSuccess => Command is not null && Error is null;
 

@@ -55,6 +55,74 @@ public sealed class GitRepositoryInspectorTests
     }
 
     [Fact]
+    public async Task ClassifiesMergeConflictPaths()
+    {
+        using var repository = new GitTestRepository();
+        repository.CreateFile("conflict.txt", "base");
+        repository.Commit("initial");
+        GitTestRepository.RunAt(repository.Root, "switch", "-c", "conflict-side");
+        repository.CreateFile("conflict.txt", "side change");
+        repository.Commit("side change");
+        GitTestRepository.RunAt(repository.Root, "switch", "main");
+        repository.CreateFile("conflict.txt", "main change");
+        repository.Commit("main change");
+
+        var mergeFailure = Assert.Throws<InvalidOperationException>(
+            () => GitTestRepository.RunAt(repository.Root, "merge", "conflict-side"));
+        Assert.Contains("CONFLICT", mergeFailure.Message, StringComparison.OrdinalIgnoreCase);
+
+        var snapshot = await InspectAsync(repository);
+
+        var conflictedPath = Assert.Single(snapshot.Changes);
+        Assert.Equal("conflict.txt", conflictedPath.Path);
+        Assert.True(conflictedPath.IsConflicted);
+    }
+
+    [Fact]
+    public async Task BoundsReportedWorkingTreePathsAndKeepsTotalCounts()
+    {
+        using var repository = new GitTestRepository();
+        repository.CreateFile("tracked.txt", "base");
+        repository.Commit("initial");
+
+        for (var index = 0; index < GitRepositoryInspector.MaximumReportedWorkingTreePaths + 5; index++)
+        {
+            await File.WriteAllTextAsync(
+                System.IO.Path.Combine(repository.Root, $"untracked-{index:D3}.txt"),
+                "new",
+                TestContext.Current.CancellationToken).ConfigureAwait(true);
+        }
+
+        var snapshot = await InspectAsync(repository);
+
+        Assert.Equal(GitRepositoryInspector.MaximumReportedWorkingTreePaths, snapshot.Changes.Count);
+        Assert.Equal(GitRepositoryInspector.MaximumReportedWorkingTreePaths + 5, snapshot.TotalChangeCount);
+        Assert.True(snapshot.ChangesTruncated);
+        Assert.True(snapshot.IsDirty);
+    }
+
+    [Fact]
+    public async Task PreservesTrailingNewlineInRepositoryDirectoryName()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var temp = new TemporaryDirectory();
+        var root = System.IO.Path.Combine(temp.Path, "repository\n");
+        Directory.CreateDirectory(root);
+        GitTestRepository.RunAt(temp.Path, "init", "--initial-branch=main", root);
+
+        var snapshot = await _inspector.InspectAsync(
+            CreateProject("newline-path", root, temp.Path),
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        Assert.Equal(root, snapshot.RepositoryRoot);
+        Assert.Equal("main", snapshot.Branch);
+    }
+
+    [Fact]
     public async Task DetectsDetachedHeadAndKeepsHeadSha()
     {
         using var repository = new GitTestRepository();
@@ -226,7 +294,7 @@ public sealed class GitRepositoryInspectorTests
     {
         return await _inspector.InspectAsync(
             CreateProject("test-project", repository.Root, repository.WorkspaceRoot),
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private static ProjectRegistration CreateProject(string id, string repositoryPath, string exchangePath)

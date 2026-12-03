@@ -36,6 +36,8 @@ The current solution includes CLI, Core, Infrastructure, and UnitTests projects.
 
 The CLI provides an interactive menu when launched without a command or when explicitly requested. Script mode uses named subcommands, stable exit codes, and optional JSON output. Interactive prompts are never used in non-interactive mode.
 
+The application dispatches parsed commands through one execution boundary. Expected configuration, discovery, Git, and cancellation failures map to stable exit codes; `--json` errors are serialized to stdout. Human-facing project values and diagnostics escape control characters before writing to the terminal.
+
 A shared operation registry maps both interfaces to the same use cases. This keeps menu and CLI behavior consistent.
 
 ### Application core
@@ -71,6 +73,8 @@ Use an atomic file-write pattern for reports and request status transitions. Add
 ## Project registration and discovery
 
 The primary source of project roots is explicit registration. `project discover` scans a caller-supplied root to a bounded depth (maximum 20), recognizes normal repositories and `.git` file worktrees, skips common generated/system directories, and does not follow directory reparse points. It reports candidates only; it never registers them automatically.
+
+Discovery also caps visited directories, reported repositories, and warnings. If its scan reaches a bound or a filesystem/Git check is incomplete, the result reports truncation/completeness explicitly rather than presenting a partial scan as exhaustive.
 
 Each repository is addressed by a stable project ID plus its resolved working directory. Revalidate the path before every operation to catch moved or removed repositories.
 

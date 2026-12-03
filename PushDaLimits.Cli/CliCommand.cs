@@ -1,6 +1,6 @@
 namespace PushDaLimits.Cli;
 
-public sealed record CliCommand(
+internal sealed record CliCommand(
     CliCommandKind Kind,
     string? Id = null,
     string? Name = null,

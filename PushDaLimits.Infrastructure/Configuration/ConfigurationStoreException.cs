@@ -11,4 +11,9 @@ public sealed class ConfigurationStoreException : Exception
         : base(message, innerException)
     {
     }
+
+    public ConfigurationStoreException()
+        : this("Configuration store operation failed.")
+    {
+    }
 }

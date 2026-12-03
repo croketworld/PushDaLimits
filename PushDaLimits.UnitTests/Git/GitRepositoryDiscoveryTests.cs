@@ -6,6 +6,9 @@ namespace PushDaLimits.UnitTests.Git;
 
 public sealed class GitRepositoryDiscoveryTests
 {
+    private static readonly StringComparer PathComparer =
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
     private readonly GitRepositoryDiscovery _discovery = new();
 
     [Fact]
@@ -20,8 +23,8 @@ public sealed class GitRepositoryDiscoveryTests
             maxDepth: 0,
             TestContext.Current.CancellationToken);
 
-        Assert.Contains(results.Repositories, result => result.Path == first);
-        Assert.DoesNotContain(results.Repositories, result => result.Path == tooDeep);
+        Assert.Contains(results.Repositories, result => PathComparer.Equals(result.Path, first));
+        Assert.DoesNotContain(results.Repositories, result => PathComparer.Equals(result.Path, tooDeep));
         Assert.All(results.Repositories, result => Assert.Equal(0, result.Depth));
     }
 
@@ -39,8 +42,8 @@ public sealed class GitRepositoryDiscoveryTests
             maxDepth: 2,
             TestContext.Current.CancellationToken);
 
-        Assert.Contains(results.Repositories, result => result.Path == repository.Root && !result.IsWorktree);
-        Assert.Contains(results.Repositories, result => result.Path == worktree && result.IsWorktree);
+        Assert.Contains(results.Repositories, result => PathComparer.Equals(result.Path, repository.Root) && !result.IsWorktree);
+        Assert.Contains(results.Repositories, result => PathComparer.Equals(result.Path, worktree) && result.IsWorktree);
     }
 
     [Fact]
@@ -55,8 +58,8 @@ public sealed class GitRepositoryDiscoveryTests
             maxDepth: 5,
             TestContext.Current.CancellationToken);
 
-        Assert.Contains(results.Repositories, result => result.Path == normalRepository);
-        Assert.DoesNotContain(results.Repositories, result => result.Path == excludedRepository);
+        Assert.Contains(results.Repositories, result => PathComparer.Equals(result.Path, normalRepository));
+        Assert.DoesNotContain(results.Repositories, result => PathComparer.Equals(result.Path, excludedRepository));
     }
 
     [Fact]
@@ -101,7 +104,10 @@ public sealed class GitRepositoryDiscoveryTests
     {
         using var temp = new TemporaryDirectory();
         var falseCandidate = temp.CreateDirectory("not-a-repository");
-        File.WriteAllText(System.IO.Path.Combine(falseCandidate, ".git"), "not a git directory");
+        await File.WriteAllTextAsync(
+            System.IO.Path.Combine(falseCandidate, ".git"),
+            "not a git directory",
+            TestContext.Current.CancellationToken);
 
         var result = await _discovery.FindRepositoriesAsync(
             temp.Path,
@@ -133,8 +139,7 @@ public sealed class GitRepositoryDiscoveryTests
             maxDepth: 2,
             TestContext.Current.CancellationToken);
 
-        Assert.DoesNotContain(result.Repositories, repository =>
-            string.Equals(repository.Path, externalRepository, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(result.Repositories, repository => PathComparer.Equals(repository.Path, externalRepository));
     }
 
     private static string InitializeRepository(string path)

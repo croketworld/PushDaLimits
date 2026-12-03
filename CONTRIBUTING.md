@@ -1,6 +1,6 @@
 # Contributing to PushDaLimits
 
-Thank you for helping improve PushDaLimits. The repository is public and MIT licensed. Its current code is a bootstrap scaffold, so check the roadmap before assuming a feature is available.
+Thank you for helping improve PushDaLimits. The repository is public and MIT licensed. The current implementation covers project configuration and read-only local Git inspection; check the roadmap before assuming later features are available.
 
 ## Start here
 
@@ -13,9 +13,15 @@ Read [docs/INDEX.md](docs/INDEX.md), then [docs/STATUS.md](docs/STATUS.md). Work
 - Install Git for local Git adapter development.
 - Use a disposable repository and mock GitHub responses for tests. Do not run normal tests against personal repositories or credentials.
 
-The current bootstrap can be built with:
+Build the complete solution with:
 
 <pre><code>dotnet build PushDaLimits.sln</code></pre>
+
+For a full analyzer gate, force a Release rebuild so incremental compilation cannot hide diagnostics:
+
+<pre><code>dotnet build PushDaLimits.sln -t:Rebuild -c Release
+dotnet test PushDaLimits.sln -c Release
+dotnet format whitespace PushDaLimits.sln --verify-no-changes</code></pre>
 
 For Visual Studio debugging, set PushDaLimits.Cli as the startup project.
 
@@ -38,7 +44,7 @@ Use a concise conventional commit subject, for example:
 docs: record GitHub read-only integration
 fix: reject stale agent requests</code></pre>
 
-The repository owner handles publication and release. After reviewing the initial local history, the owner can publish it with <code>git push -u origin main</code>. Development agents do not push to origin.
+The repository owner handles publication and release. Development agents create local commits only and do not push to origin.
 
 ## Reporting problems
 

@@ -14,7 +14,7 @@ public sealed class GitCliCommandTests
     [Fact]
     public void ParsesProjectStatusWithJsonOption()
     {
-        var result = new CliCommandParser().Parse(["project", "status", "alpha", "--json"]);
+        var result = CliCommandParser.Parse(["project", "status", "alpha", "--json"]);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(CliCommandKind.ProjectStatus, result.Command!.Kind);
@@ -25,7 +25,7 @@ public sealed class GitCliCommandTests
     [Fact]
     public void ParsesBoundedProjectDiscoveryOptions()
     {
-        var result = new CliCommandParser().Parse([
+        var result = CliCommandParser.Parse([
             "project", "discover",
             "--root", "C:/work",
             "--max-depth", "4",
@@ -42,20 +42,20 @@ public sealed class GitCliCommandTests
     [Fact]
     public void RejectsInvalidDiscoveryDepth()
     {
-        var result = new CliCommandParser().Parse([
+        var result = CliCommandParser.Parse([
             "project", "discover",
             "--root", "C:/work",
             "--max-depth", "-1"
         ]);
 
         Assert.False(result.IsSuccess);
-        Assert.Contains("max-depth", result.Error);
+        Assert.Contains("max-depth", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void ParsesOptionalRemoteOnProjectRegistration()
     {
-        var result = new CliCommandParser().Parse([
+        var result = CliCommandParser.Parse([
             "project", "add",
             "--id", "alpha",
             "--name", "Alpha",
@@ -75,9 +75,8 @@ public sealed class GitCliCommandTests
         repository.CreateFile("readme.txt", "hello");
         var head = repository.Commit("initial");
         var exchange = Directory.CreateDirectory(System.IO.Path.Combine(repository.WorkspaceRoot, "exchange")).FullName;
-        var registry = new ProjectRegistry(
-            new JsonAppConfigurationStore(System.IO.Path.Combine(repository.WorkspaceRoot, "config.json")),
-            new AppConfigurationValidator());
+        using var registry = new ProjectRegistry(
+            new JsonAppConfigurationStore(System.IO.Path.Combine(repository.WorkspaceRoot, "config.json")));
         await registry.InitializeAsync(TestContext.Current.CancellationToken);
         await registry.AddAsync(
             new ProjectRegistration("alpha", "Alpha", repository.Root, exchange),
@@ -108,12 +107,46 @@ public sealed class GitCliCommandTests
     }
 
     [Fact]
+    public async Task ProjectStatusReportsGitFailuresAsJsonWithoutWritingToStderr()
+    {
+        using var temp = new TemporaryDirectory();
+        var repositoryPath = temp.CreateDirectory("plain-folder");
+        var exchangePath = temp.CreateDirectory("exchange");
+        using var registry = new ProjectRegistry(
+            new JsonAppConfigurationStore(System.IO.Path.Combine(temp.Path, "config.json")));
+        await registry.InitializeAsync(TestContext.Current.CancellationToken);
+        await registry.AddAsync(
+            new ProjectRegistration("plain", "Plain folder", repositoryPath, exchangePath),
+            TestContext.Current.CancellationToken);
+
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var application = new CliApplication(
+            registry,
+            new StringReader(string.Empty),
+            output,
+            error,
+            gitStatusService: new GitStatusService(
+                registry,
+                new GitRepositoryInspector(new GitCommandRunner())));
+
+        var exitCode = await application.RunAsync(
+            ["project", "status", "plain", "--json"],
+            inputIsRedirected: true,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(4, exitCode);
+        Assert.Empty(error.ToString());
+        using var json = JsonDocument.Parse(output.ToString());
+        Assert.Equal("git.not_repository", json.RootElement.GetProperty("error").GetProperty("code").GetString());
+    }
+
+    [Fact]
     public async Task ProjectDiscoverCommandReturnsCandidatesWithoutRegisteringThem()
     {
         using var repository = new GitTestRepository();
-        var registry = new ProjectRegistry(
-            new JsonAppConfigurationStore(System.IO.Path.Combine(repository.WorkspaceRoot, "config.json")),
-            new AppConfigurationValidator());
+        using var registry = new ProjectRegistry(
+            new JsonAppConfigurationStore(System.IO.Path.Combine(repository.WorkspaceRoot, "config.json")));
         await registry.InitializeAsync(TestContext.Current.CancellationToken);
         var output = new StringWriter();
         var application = new CliApplication(

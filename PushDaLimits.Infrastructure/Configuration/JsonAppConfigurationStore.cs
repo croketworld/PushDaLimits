@@ -31,7 +31,7 @@ public sealed class JsonAppConfigurationStore : IAppConfigurationStore
 
         try
         {
-            var json = await File.ReadAllTextAsync(_configurationFilePath, cancellationToken);
+            var json = await File.ReadAllTextAsync(_configurationFilePath, cancellationToken).ConfigureAwait(false);
             return JsonSerializer.Deserialize<AppConfiguration>(json, SerializerOptions)
                 ?? throw new ConfigurationStoreException(
                     $"Configuration file at '{_configurationFilePath}' is empty. Replace it with valid PushDaLimits JSON.");
@@ -71,7 +71,7 @@ public sealed class JsonAppConfigurationStore : IAppConfigurationStore
         {
             Directory.CreateDirectory(directory);
             var json = JsonSerializer.Serialize(configuration, SerializerOptions);
-            await File.WriteAllTextAsync(temporaryPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken);
+            await File.WriteAllTextAsync(temporaryPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken).ConfigureAwait(false);
             File.Move(temporaryPath, _configurationFilePath, overwrite: true);
         }
         catch (OperationCanceledException)

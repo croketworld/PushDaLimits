@@ -1,6 +1,6 @@
 namespace PushDaLimits.Cli;
 
-public enum CliCommandKind
+internal enum CliCommandKind
 {
     Help,
     Menu,

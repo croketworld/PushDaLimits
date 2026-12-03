@@ -171,6 +171,8 @@ Use generated temporary repositories and fixed commit graphs for ahead/behind sc
 
 The foundation test project is PushDaLimits.UnitTests. The intended phase gate is restore, Release build, full test suite, formatting/analyzer check, and a manual CLI smoke run. Do not mark a phase complete when a required command failed; record a justified skip rather than silently omitting it.
 
+All solution projects keep `<AnalysisLevel>latest-all</AnalysisLevel>`. The analyzer gate must force a full Release compilation (`dotnet build PushDaLimits.sln -t:Rebuild -c Release`) so incremental builds cannot hide warnings in untouched projects. Fix findings at the source; do not lower the analysis level or add broad suppressions to make the gate pass. Run `dotnet format whitespace PushDaLimits.sln --verify-no-changes` and the complete test suite before the phase commit.
+
 ## 12. Security and reliability
 
 - Use ProcessStartInfo.ArgumentList, fixed working directories, timeouts, cancellation, and bounded stdout/stderr.

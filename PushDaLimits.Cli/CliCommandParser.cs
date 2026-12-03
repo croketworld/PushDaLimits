@@ -2,9 +2,13 @@ using System.Globalization;
 
 namespace PushDaLimits.Cli;
 
-public sealed class CliCommandParser
+internal static class CliCommandParser
 {
-    public CliParseResult Parse(IList<string> arguments)
+    private static readonly HashSet<string> ProjectAddOptions = new(
+        ["--id", "--name", "--repo", "--exchange-dir", "--remote"],
+        StringComparer.OrdinalIgnoreCase);
+
+    public static CliParseResult Parse(IList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
 
@@ -37,14 +41,14 @@ public sealed class CliCommandParser
             return CliParseResult.Failure("Unknown command. Run PushDaLimits --help to see available commands.");
         }
 
-        return arguments[1].ToLowerInvariant() switch
+        return arguments[1].ToUpperInvariant() switch
         {
-            "list" => ParseProjectList(arguments),
-            "show" => ParseProjectShow(arguments),
-            "add" => ParseProjectAdd(arguments),
-            "remove" => ParseProjectRemove(arguments),
-            "status" => ParseProjectStatus(arguments),
-            "discover" => ParseProjectDiscover(arguments),
+            "LIST" => ParseProjectList(arguments),
+            "SHOW" => ParseProjectShow(arguments),
+            "ADD" => ParseProjectAdd(arguments),
+            "REMOVE" => ParseProjectRemove(arguments),
+            "STATUS" => ParseProjectStatus(arguments),
+            "DISCOVER" => ParseProjectDiscover(arguments),
             _ => CliParseResult.Failure($"Unknown project command '{arguments[1]}'.")
         };
     }
@@ -61,48 +65,17 @@ public sealed class CliCommandParser
             : CliParseResult.Failure("Usage: project list [--json]");
     }
 
-    private static CliParseResult ParseProjectShow(IList<string> arguments)
-    {
-        if (arguments.Count is 3 or 4 && !string.IsNullOrWhiteSpace(arguments[2]) && !arguments[2].StartsWith("--", StringComparison.Ordinal))
-        {
-            if (arguments.Count == 3)
-            {
-                return CliParseResult.Success(new CliCommand(CliCommandKind.ProjectShow, Id: arguments[2]));
-            }
-
-            if (Is(arguments[3], "--json"))
-            {
-                return CliParseResult.Success(new CliCommand(CliCommandKind.ProjectShow, Id: arguments[2], Json: true));
-            }
-        }
-
-        return CliParseResult.Failure("Usage: project show <id> [--json]");
-    }
+    private static CliParseResult ParseProjectShow(IList<string> arguments) =>
+        ParseProjectIdCommand(arguments, CliCommandKind.ProjectShow, "Usage: project show <id> [--json]");
 
     private static CliParseResult ParseProjectAdd(IList<string> arguments)
     {
-        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        for (var index = 2; index < arguments.Count; index++)
+        if (!TryReadOptions(arguments, allowJson: false, out var values, out _, out var error))
         {
-            var option = arguments[index];
-            if (!option.StartsWith("--", StringComparison.Ordinal))
-            {
-                return CliParseResult.Failure($"Expected an option name, found '{option}'.");
-            }
-
-            if (index + 1 >= arguments.Count || arguments[index + 1].StartsWith("--", StringComparison.Ordinal))
-            {
-                return CliParseResult.Failure($"Option '{option}' requires a value.");
-            }
-
-            if (!values.TryAdd(option, arguments[++index]))
-            {
-                return CliParseResult.Failure($"Option '{option}' was supplied more than once.");
-            }
+            return CliParseResult.Failure(error);
         }
 
-        var allowedOptions = new HashSet<string>(["--id", "--name", "--repo", "--exchange-dir", "--remote"], StringComparer.OrdinalIgnoreCase);
-        var unknown = values.Keys.FirstOrDefault(option => !allowedOptions.Contains(option));
+        var unknown = values.Keys.FirstOrDefault(option => !ProjectAddOptions.Contains(option));
         if (unknown is not null)
         {
             return CliParseResult.Failure($"Unknown project add option '{unknown}'.");
@@ -134,58 +107,14 @@ public sealed class CliCommandParser
             : CliParseResult.Failure("Usage: project remove <id>");
     }
 
-    private static CliParseResult ParseProjectStatus(IList<string> arguments)
-    {
-        if (arguments.Count is 3 or 4
-            && !string.IsNullOrWhiteSpace(arguments[2])
-            && !arguments[2].StartsWith("--", StringComparison.Ordinal))
-        {
-            if (arguments.Count == 3)
-            {
-                return CliParseResult.Success(new CliCommand(CliCommandKind.ProjectStatus, Id: arguments[2]));
-            }
-
-            if (Is(arguments[3], "--json"))
-            {
-                return CliParseResult.Success(new CliCommand(CliCommandKind.ProjectStatus, Id: arguments[2], Json: true));
-            }
-        }
-
-        return CliParseResult.Failure("Usage: project status <id> [--json]");
-    }
+    private static CliParseResult ParseProjectStatus(IList<string> arguments) =>
+        ParseProjectIdCommand(arguments, CliCommandKind.ProjectStatus, "Usage: project status <id> [--json]");
 
     private static CliParseResult ParseProjectDiscover(IList<string> arguments)
     {
-        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var json = false;
-        for (var index = 2; index < arguments.Count; index++)
+        if (!TryReadOptions(arguments, allowJson: true, out var values, out var json, out var error))
         {
-            var option = arguments[index];
-            if (Is(option, "--json"))
-            {
-                if (json)
-                {
-                    return CliParseResult.Failure("Option '--json' was supplied more than once.");
-                }
-
-                json = true;
-                continue;
-            }
-
-            if (!option.StartsWith("--", StringComparison.Ordinal))
-            {
-                return CliParseResult.Failure($"Expected an option name, found '{option}'.");
-            }
-
-            if (index + 1 >= arguments.Count || arguments[index + 1].StartsWith("--", StringComparison.Ordinal))
-            {
-                return CliParseResult.Failure($"Option '{option}' requires a value.");
-            }
-
-            if (!values.TryAdd(option, arguments[++index]))
-            {
-                return CliParseResult.Failure($"Option '{option}' was supplied more than once.");
-            }
+            return CliParseResult.Failure(error);
         }
 
         var unknown = values.Keys.FirstOrDefault(option =>
@@ -216,12 +145,80 @@ public sealed class CliCommandParser
             MaxDepth: maxDepth));
     }
 
-    private static void Require(IDictionary<string, string> values, string option, ICollection<string> missing)
+    private static void Require(Dictionary<string, string> values, string option, List<string> missing)
     {
         if (!values.TryGetValue(option, out var value) || string.IsNullOrWhiteSpace(value))
         {
             missing.Add(option);
         }
+    }
+
+    private static CliParseResult ParseProjectIdCommand(
+        IList<string> arguments,
+        CliCommandKind kind,
+        string usage)
+    {
+        if (arguments.Count is not (3 or 4)
+            || string.IsNullOrWhiteSpace(arguments[2])
+            || arguments[2].StartsWith("--", StringComparison.Ordinal))
+        {
+            return CliParseResult.Failure(usage);
+        }
+
+        var json = arguments.Count == 4;
+        if (json && !Is(arguments[3], "--json"))
+        {
+            return CliParseResult.Failure(usage);
+        }
+
+        return CliParseResult.Success(new CliCommand(kind, Id: arguments[2], Json: json));
+    }
+
+    private static bool TryReadOptions(
+        IList<string> arguments,
+        bool allowJson,
+        out Dictionary<string, string> values,
+        out bool json,
+        out string error)
+    {
+        values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        json = false;
+        for (var index = 2; index < arguments.Count; index++)
+        {
+            var option = arguments[index];
+            if (allowJson && Is(option, "--json"))
+            {
+                if (json)
+                {
+                    error = "Option '--json' was supplied more than once.";
+                    return false;
+                }
+
+                json = true;
+                continue;
+            }
+
+            if (!option.StartsWith("--", StringComparison.Ordinal))
+            {
+                error = $"Expected an option name, found '{option}'.";
+                return false;
+            }
+
+            if (index + 1 >= arguments.Count || arguments[index + 1].StartsWith("--", StringComparison.Ordinal))
+            {
+                error = $"Option '{option}' requires a value.";
+                return false;
+            }
+
+            if (!values.TryAdd(option, arguments[++index]))
+            {
+                error = $"Option '{option}' was supplied more than once.";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
     }
 
     private static bool IsHelp(string value) => Is(value, "--help") || Is(value, "-h") || Is(value, "help");

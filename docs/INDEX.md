@@ -5,7 +5,7 @@
 **Project:** PushDaLimits<br>
 **Purpose:** Local Git/GitHub workflow coordination for AI coding agents<br>
 **License:** MIT<br>
-**Status:** Phase 2 complete; Phase 3 — Agent exchange and Markdown state is next<br>
+**Status:** Phase 2 audited and complete; Phase 3 — Agent exchange and Markdown state is next<br>
 **Last reviewed:** 2026-12-03
 
 ## Current state at a glance
@@ -13,6 +13,7 @@
 - The Visual Studio solution contains the CLI, Core, Infrastructure, and xUnit test projects, all targeting .NET 11.
 - Phase 1 implements user-level versioned JSON configuration and project registration: init, add, list, show, and remove.
 - Phase 2 adds local Git status snapshots, ahead/behind comparison against cached tracking refs, and bounded repository discovery.
+- A deep Phase 2 audit fixed CLI dispatch/output regressions, a discovery-budget bug, and all 442 `latest-all` analyzer warnings; see [Phase 2 audit](PHASE2_AUDIT.md).
 - The interactive menu and scripted CLI use the same registry, with human or JSON status/discovery output.
 - Git status does not fetch. GitHub integration, agent request processing, MCP server, and Agent Skills installer are still planned.
 - Phase 0, Phase 1, and Phase 2 are committed locally on dev. This agent creates local commits only and does not push.
@@ -51,6 +52,7 @@ Current functionality includes project configuration and read-only local Git ins
 - [Technical Design Document and TDD strategy](TDD.md) — architecture, contracts, test plan, and MCP/skills integration rules.
 - [Development roadmap](ROADMAP.md) — twelve detailed phases and acceptance gates.
 - [Current development status](STATUS.md) — live project handoff state.
+- [Phase 2 deep audit](PHASE2_AUDIT.md) — defects found, fixes, analyzer cleanup, tests, and audit handoff.
 - [Architecture overview](ARCHITECTURE.md) — components, data, failures, and trust boundaries.
 - [Configuration contract](CONFIGURATION.md) — implemented JSON schema, path validation, and CLI examples.
 - [Agent exchange contract](AGENT_EXCHANGE.md) — future Markdown request lifecycle and safety rules.

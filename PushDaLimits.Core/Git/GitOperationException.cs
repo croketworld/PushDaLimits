@@ -9,4 +9,19 @@ public sealed class GitOperationException : Exception
     }
 
     public GitFailureKind Kind { get; }
+
+    public GitOperationException()
+        : this(GitFailureKind.CommandFailed, "Git operation failed.")
+    {
+    }
+
+    public GitOperationException(string message)
+        : this(GitFailureKind.CommandFailed, message)
+    {
+    }
+
+    public GitOperationException(string message, Exception innerException)
+        : this(GitFailureKind.CommandFailed, message, innerException)
+    {
+    }
 }

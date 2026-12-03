@@ -17,13 +17,13 @@ public sealed class GitStatusService
         string projectId,
         CancellationToken cancellationToken = default)
     {
-        var project = await _projectRegistry.FindAsync(projectId, cancellationToken);
+        var project = await _projectRegistry.FindAsync(projectId, cancellationToken).ConfigureAwait(false);
         if (project is null)
         {
             return null;
         }
 
-        var snapshot = await _repositoryInspector.InspectAsync(project, cancellationToken);
+        var snapshot = await _repositoryInspector.InspectAsync(project, cancellationToken).ConfigureAwait(false);
         return new ProjectGitStatus(project, snapshot);
     }
 }

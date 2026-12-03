@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace PushDaLimits.Core.Configuration;
 
-public sealed class AppConfigurationValidator
+public static class AppConfigurationValidator
 {
     private static readonly Regex ProjectIdPattern = new(
         "^[a-z0-9][a-z0-9-]{0,62}$",
@@ -11,7 +11,7 @@ public sealed class AppConfigurationValidator
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    public ConfigurationValidationResult Validate(AppConfiguration configuration)
+    public static ConfigurationValidationResult Validate(AppConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -89,7 +89,7 @@ public sealed class AppConfigurationValidator
     private static void ValidateId(
         string? id,
         HashSet<string> ids,
-        ICollection<ConfigurationIssue> issues)
+        List<ConfigurationIssue> issues)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
@@ -118,7 +118,7 @@ public sealed class AppConfigurationValidator
         string? path,
         string pathKind,
         string? projectId,
-        ICollection<ConfigurationIssue> issues)
+        List<ConfigurationIssue> issues)
     {
         if (string.IsNullOrWhiteSpace(path))
         {

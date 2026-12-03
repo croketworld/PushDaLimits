@@ -1,7 +1,7 @@
 # Development status
 
 **Last updated:** 2026-12-03<br>
-**Current phase:** Phase 3 — Agent exchange and Markdown state (next)<br>
+**Current phase:** Phase 2 audit complete; Phase 3 — Agent exchange and Markdown state is next<br>
 **Phase 0 status:** Complete<br>
 **Phase 1 status:** Complete — application foundation and project registry<br>
 **Phase 2 status:** Complete — local Git state and repository discovery<br>
@@ -41,6 +41,13 @@ PushDaLimits is a public MIT-licensed .NET 11 console application in early devel
 - Added `project status`, `project discover`, optional `project add --remote`, JSON output, human output, and menu entries.
 - Added temporary-repository tests for branch/HEAD, dirty states, worktrees, moved registrations, unborn repositories, upstream states, ancestry counts, discovery bounds, parser behavior, CLI JSON, and Git timeouts.
 
+## Phase 2 deep audit
+
+- Re-reviewed the latest CLI and Git implementation before starting Phase 3. `PushDaLimits.Core.Git` is present and wired to the CLI; the audit found and fixed command dispatch, redirected-stdin, JSON error mapping, menu depth parsing, and discovery-budget defects.
+- Hardened path handling for trailing newline directory names, rejected truncated ancestry counts, corrected Windows path assertions, capped discovery warnings exactly, and escaped human terminal output.
+- Removed unused result abstractions, made `ProjectRegistry` disposable, simplified static parser/validator code, and retained `AnalysisLevel=latest-all` without suppressions.
+- See [Phase 2 deep audit](PHASE2_AUDIT.md) for the full finding list and before/after diagnostics.
+
 ## Verification
 
 - .NET SDK 11.0.100 is available in the development environment.
@@ -55,6 +62,10 @@ PushDaLimits is a public MIT-licensed .NET 11 console application in early devel
 - `dotnet format whitespace --folder --verify-no-changes` passed.
 - CLI smoke passed for `--help` and `project discover --root . --max-depth 0 --json`; it reported this checkout without changing configuration.
 - Repository docs and the requested external documentation mirror were synchronized and hash-checked.
+- Final audited Release rebuild with `-t:Rebuild`: 0 warnings and 0 errors across all four projects at `AnalysisLevel=latest-all`.
+- Final audited test suite: 63 passed, 0 failed. It covers conflicts, bounded status paths, trailing-newline paths, JSON failure output, default menu discovery depth, and control-character escaping in project output and errors.
+- `dotnet format whitespace PushDaLimits.sln --verify-no-changes --no-restore -v minimal` passed.
+- Manual CLI smoke passed for config init, JSON project list, JSON not-found errors, and redirected-menu behavior.
 - No GitHub API, agent exchange, Markdown state report, or MCP operation is implemented yet.
 
 ## Phase 1 acceptance

@@ -10,7 +10,7 @@ public sealed class ProjectRegistryTests
     public async Task InitializeCreatesAnEmptyConfiguration()
     {
         var store = new InMemoryAppConfigurationStore();
-        var registry = new ProjectRegistry(store, new AppConfigurationValidator());
+        using var registry = new ProjectRegistry(store);
 
         await registry.InitializeAsync(TestContext.Current.CancellationToken);
 
@@ -23,7 +23,7 @@ public sealed class ProjectRegistryTests
     {
         using var temp = new TemporaryDirectory();
         var store = new InMemoryAppConfigurationStore();
-        var registry = new ProjectRegistry(store, new AppConfigurationValidator());
+        using var registry = new ProjectRegistry(store);
         var project = CreateProject(temp);
 
         await registry.AddAsync(project, TestContext.Current.CancellationToken);
@@ -38,7 +38,7 @@ public sealed class ProjectRegistryTests
     {
         using var temp = new TemporaryDirectory();
         var store = new InMemoryAppConfigurationStore();
-        var registry = new ProjectRegistry(store, new AppConfigurationValidator());
+        using var registry = new ProjectRegistry(store);
         await registry.AddAsync(CreateProject(temp, id: "alpha"), TestContext.Current.CancellationToken);
         var saveCount = store.SaveCount;
 
@@ -54,7 +54,7 @@ public sealed class ProjectRegistryTests
     {
         using var temp = new TemporaryDirectory();
         var store = new InMemoryAppConfigurationStore();
-        var registry = new ProjectRegistry(store, new AppConfigurationValidator());
+        using var registry = new ProjectRegistry(store);
         var project = CreateProject(temp);
         await registry.AddAsync(project, TestContext.Current.CancellationToken);
 
@@ -70,7 +70,7 @@ public sealed class ProjectRegistryTests
     {
         using var temp = new TemporaryDirectory();
         var store = new InMemoryAppConfigurationStore();
-        var registry = new ProjectRegistry(store, new AppConfigurationValidator());
+        using var registry = new ProjectRegistry(store);
         var project = CreateProject(temp);
         await registry.AddAsync(project, TestContext.Current.CancellationToken);
         Directory.Delete(project.RepositoryPath);

@@ -7,15 +7,14 @@ public sealed class CliCommandParserTests
     [Fact]
     public void RejectsEmptyProjectIdsForShowAndRemove()
     {
-        var parser = new CliCommandParser();
 
-        Assert.False(parser.Parse(["project", "show", ""]).IsSuccess);
-        Assert.False(parser.Parse(["project", "remove", ""]).IsSuccess);
+        Assert.False(CliCommandParser.Parse(["project", "show", ""]).IsSuccess);
+        Assert.False(CliCommandParser.Parse(["project", "remove", ""]).IsSuccess);
     }
     [Fact]
     public void ParsesProjectAddOptions()
     {
-        var result = new CliCommandParser().Parse([
+        var result = CliCommandParser.Parse([
             "project", "add",
             "--id", "alpha",
             "--name", "Alpha Project",
@@ -34,20 +33,20 @@ public sealed class CliCommandParserTests
     [Fact]
     public void RejectsProjectAddWithoutRequiredOptions()
     {
-        var result = new CliCommandParser().Parse(["project", "add", "--id", "alpha"]);
+        var result = CliCommandParser.Parse(["project", "add", "--id", "alpha"]);
 
         Assert.False(result.IsSuccess);
-        Assert.Contains("--name", result.Error);
-        Assert.Contains("--repo", result.Error);
-        Assert.Contains("--exchange-dir", result.Error);
+        Assert.Contains("--name", result.Error, StringComparison.Ordinal);
+        Assert.Contains("--repo", result.Error, StringComparison.Ordinal);
+        Assert.Contains("--exchange-dir", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void RejectsUnknownCommands()
     {
-        var result = new CliCommandParser().Parse(["project", "publish"]);
+        var result = CliCommandParser.Parse(["project", "publish"]);
 
         Assert.False(result.IsSuccess);
-        Assert.Contains("Unknown project command", result.Error);
+        Assert.Contains("Unknown project command", result.Error, StringComparison.Ordinal);
     }
 }

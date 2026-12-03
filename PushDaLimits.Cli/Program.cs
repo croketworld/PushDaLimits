@@ -7,7 +7,7 @@ using PushDaLimits.Infrastructure.Git;
 
 var pathProvider = new DefaultUserConfigurationPathProvider();
 var configurationStore = new JsonAppConfigurationStore(pathProvider.GetConfigurationFilePath());
-var projectRegistry = new ProjectRegistry(configurationStore, new AppConfigurationValidator());
+using var projectRegistry = new ProjectRegistry(configurationStore);
 var gitRunner = new GitCommandRunner();
 var gitStatusService = new GitStatusService(projectRegistry, new GitRepositoryInspector(gitRunner));
 var application = new CliApplication(
@@ -25,4 +25,4 @@ Console.CancelKeyPress += (_, eventArgs) =>
     cancellation.Cancel();
 };
 
-return await application.RunAsync(args, Console.IsInputRedirected, cancellation.Token);
+return await application.RunAsync(args, Console.IsInputRedirected, cancellation.Token).ConfigureAwait(false);

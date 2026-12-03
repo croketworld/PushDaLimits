@@ -25,15 +25,8 @@ public sealed class GitCommandRunner
             throw new ArgumentOutOfRangeException(nameof(timeout), "Git command timeout must be positive.");
         }
 
-        if (maximumStandardOutputCharacters <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(maximumStandardOutputCharacters));
-        }
-
-        if (maximumStandardErrorCharacters <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(maximumStandardErrorCharacters));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumStandardOutputCharacters);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumStandardErrorCharacters);
 
         _maximumStandardOutputCharacters = maximumStandardOutputCharacters;
         _maximumStandardErrorCharacters = maximumStandardErrorCharacters;
@@ -99,12 +92,12 @@ public sealed class GitCommandRunner
 
         try
         {
-            await process.WaitForExitAsync(linkedSource.Token);
+            await process.WaitForExitAsync(linkedSource.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Kill(process);
-            await DrainAsync(standardOutputTask, standardErrorTask);
+            await DrainAsync(standardOutputTask, standardErrorTask).ConfigureAwait(false);
             throw new GitOperationException(
                 GitFailureKind.Timeout,
                 $"Git did not finish within {_timeout.TotalSeconds:0.#} seconds.");
@@ -112,12 +105,12 @@ public sealed class GitCommandRunner
         catch (OperationCanceledException)
         {
             Kill(process);
-            await DrainAsync(standardOutputTask, standardErrorTask);
+            await DrainAsync(standardOutputTask, standardErrorTask).ConfigureAwait(false);
             throw;
         }
 
-        var standardOutput = await standardOutputTask;
-        var standardError = await standardErrorTask;
+        var standardOutput = await standardOutputTask.ConfigureAwait(false);
+        var standardError = await standardErrorTask.ConfigureAwait(false);
         return new GitCommandResult(
             process.ExitCode,
             standardOutput.Text,
@@ -155,7 +148,7 @@ public sealed class GitCommandRunner
         var truncated = false;
         while (true)
         {
-            var read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken);
+            var read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
                 break;
@@ -181,7 +174,7 @@ public sealed class GitCommandRunner
     {
         try
         {
-            await Task.WhenAll(standardOutputTask, standardErrorTask);
+            await Task.WhenAll(standardOutputTask, standardErrorTask).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

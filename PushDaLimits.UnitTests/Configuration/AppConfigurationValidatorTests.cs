@@ -8,7 +8,7 @@ public sealed class AppConfigurationValidatorTests
     [Fact]
     public void EmptyConfigurationIsValid()
     {
-        var result = new AppConfigurationValidator().Validate(new AppConfiguration());
+        var result = AppConfigurationValidator.Validate(new AppConfiguration());
 
         Assert.True(result.IsValid);
         Assert.Empty(result.Issues);
@@ -17,7 +17,7 @@ public sealed class AppConfigurationValidatorTests
     [Fact]
     public void UnsupportedSchemaVersionIsRejected()
     {
-        var result = new AppConfigurationValidator().Validate(new AppConfiguration { SchemaVersion = 99 });
+        var result = AppConfigurationValidator.Validate(new AppConfiguration { SchemaVersion = 99 });
 
         Assert.Contains(result.Issues, issue => issue.Code == "configuration.version.unsupported");
     }
@@ -29,7 +29,7 @@ public sealed class AppConfigurationValidatorTests
         var exchange = temp.CreateDirectory("exchange");
         var project = new ProjectRegistration("alpha", "Alpha", "relative/repo", exchange);
 
-        var result = new AppConfigurationValidator().Validate(new AppConfiguration { Projects = [project] });
+        var result = AppConfigurationValidator.Validate(new AppConfiguration { Projects = [project] });
 
         Assert.Contains(result.Issues, issue => issue.Code == "project.repository.absolute");
     }
@@ -41,7 +41,7 @@ public sealed class AppConfigurationValidatorTests
         var first = CreateProject("alpha", temp, "repo-a", "exchange-a");
         var second = CreateProject("ALPHA", temp, "repo-b", "exchange-b");
 
-        var result = new AppConfigurationValidator().Validate(new AppConfiguration
+        var result = AppConfigurationValidator.Validate(new AppConfiguration
         {
             Projects = [first, second]
         });
@@ -60,7 +60,7 @@ public sealed class AppConfigurationValidatorTests
             System.IO.Path.Combine(temp.Path, "missing-repo"),
             System.IO.Path.Combine(temp.Path, "missing-exchange"));
 
-        var result = new AppConfigurationValidator().Validate(new AppConfiguration { Projects = [project] });
+        var result = AppConfigurationValidator.Validate(new AppConfiguration { Projects = [project] });
 
         Assert.Contains(result.Issues, issue => issue.Code == "project.repository.missing");
         Assert.Contains(result.Issues, issue => issue.Code == "project.exchange.missing");
@@ -74,7 +74,7 @@ public sealed class AppConfigurationValidatorTests
         var root = System.IO.Path.GetPathRoot(repository)!;
         var project = new ProjectRegistration("alpha", "Alpha", repository, root);
 
-        var result = new AppConfigurationValidator().Validate(new AppConfiguration { Projects = [project] });
+        var result = AppConfigurationValidator.Validate(new AppConfiguration { Projects = [project] });
 
         Assert.Contains(result.Issues, issue => issue.Code == "project.exchange.root");
     }
@@ -92,7 +92,7 @@ public sealed class AppConfigurationValidatorTests
             new ProjectRegistration("beta", "Beta", repository, exchangeB)
         };
 
-        var result = new AppConfigurationValidator().Validate(new AppConfiguration { Projects = [.. projects] });
+        var result = AppConfigurationValidator.Validate(new AppConfiguration { Projects = [.. projects] });
 
         Assert.Contains(result.Issues, issue => issue.Code == "project.repository.duplicate");
     }
@@ -110,7 +110,7 @@ public sealed class AppConfigurationValidatorTests
             new ProjectRegistration("beta", "Beta", repositoryB, exchange)
         };
 
-        var result = new AppConfigurationValidator().Validate(new AppConfiguration { Projects = [.. projects] });
+        var result = AppConfigurationValidator.Validate(new AppConfiguration { Projects = [.. projects] });
 
         Assert.Contains(result.Issues, issue => issue.Code == "project.exchange.duplicate");
     }

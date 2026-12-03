@@ -1,31 +1,30 @@
+using System.Collections.ObjectModel;
 using PushDaLimits.Core.Configuration;
 
 namespace PushDaLimits.Core.Projects;
 
-public sealed class ProjectRegistry
+public sealed class ProjectRegistry : IDisposable
 {
     private readonly IAppConfigurationStore _configurationStore;
-    private readonly AppConfigurationValidator _validator;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public ProjectRegistry(IAppConfigurationStore configurationStore, AppConfigurationValidator validator)
+    public ProjectRegistry(IAppConfigurationStore configurationStore)
     {
-        _configurationStore = configurationStore;
-        _validator = validator;
+        _configurationStore = configurationStore ?? throw new ArgumentNullException(nameof(configurationStore));
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (await _configurationStore.ExistsAsync(cancellationToken))
+            if (await _configurationStore.ExistsAsync(cancellationToken).ConfigureAwait(false))
             {
-                _ = await LoadValidatedAsync(cancellationToken);
+                _ = await LoadValidatedAsync(cancellationToken).ConfigureAwait(false);
                 return;
             }
 
-            await _configurationStore.SaveAsync(new AppConfiguration(), cancellationToken);
+            await _configurationStore.SaveAsync(new AppConfiguration(), cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -35,10 +34,10 @@ public sealed class ProjectRegistry
 
     public async Task<IList<ProjectRegistration>> ListAsync(CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var configuration = await LoadValidatedAsync(cancellationToken);
+            var configuration = await LoadValidatedAsync(cancellationToken).ConfigureAwait(false);
             return configuration.Projects.ToArray();
         }
         finally
@@ -50,10 +49,10 @@ public sealed class ProjectRegistry
     public async Task<ProjectRegistration?> FindAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        await _gate.WaitAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var configuration = await LoadValidatedAsync(cancellationToken);
+            var configuration = await LoadValidatedAsync(cancellationToken).ConfigureAwait(false);
             return configuration.Projects.FirstOrDefault(project =>
                 string.Equals(project.Id, id, StringComparison.OrdinalIgnoreCase));
         }
@@ -66,17 +65,19 @@ public sealed class ProjectRegistry
     public async Task AddAsync(ProjectRegistration project, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(project);
-        await _gate.WaitAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var configuration = await LoadValidatedAsync(cancellationToken);
+            var configuration = await LoadValidatedAsync(cancellationToken).ConfigureAwait(false);
+            var projects = new Collection<ProjectRegistration>(configuration.Projects.ToList());
+            projects.Add(project);
             var updated = configuration with
             {
-                Projects = [.. configuration.Projects, project]
+                Projects = projects
             };
 
             ValidateOrThrow(updated);
-            await _configurationStore.SaveAsync(updated, cancellationToken);
+            await _configurationStore.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -87,10 +88,10 @@ public sealed class ProjectRegistry
     public async Task<bool> RemoveAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        await _gate.WaitAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var configuration = await _configurationStore.LoadAsync(cancellationToken);
+            var configuration = await _configurationStore.LoadAsync(cancellationToken).ConfigureAwait(false);
             if (configuration.SchemaVersion != AppConfiguration.CurrentSchemaVersion || configuration.Projects is null)
             {
                 ValidateOrThrow(configuration);
@@ -106,15 +107,16 @@ public sealed class ProjectRegistry
                 return false;
             }
 
+            var remainingProjects = projects
+                .Where(project => !string.Equals(project.Id, id, StringComparison.OrdinalIgnoreCase))
+                .ToList();
             var updated = configuration with
             {
-                Projects = projects
-                    .Where(project => !string.Equals(project.Id, id, StringComparison.OrdinalIgnoreCase))
-                    .ToList()
+                Projects = new Collection<ProjectRegistration>(remainingProjects)
             };
 
             ValidateOrThrow(updated);
-            await _configurationStore.SaveAsync(updated, cancellationToken);
+            await _configurationStore.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
             return true;
         }
         finally
@@ -124,17 +126,19 @@ public sealed class ProjectRegistry
     }
     private async Task<AppConfiguration> LoadValidatedAsync(CancellationToken cancellationToken)
     {
-        var configuration = await _configurationStore.LoadAsync(cancellationToken);
+        var configuration = await _configurationStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         ValidateOrThrow(configuration);
         return configuration;
     }
 
-    private void ValidateOrThrow(AppConfiguration configuration)
+    private static void ValidateOrThrow(AppConfiguration configuration)
     {
-        var validation = _validator.Validate(configuration);
+        var validation = AppConfigurationValidator.Validate(configuration);
         if (!validation.IsValid)
         {
             throw new ConfigurationValidationException(validation.Issues);
         }
     }
+
+    public void Dispose() => _gate.Dispose();
 }

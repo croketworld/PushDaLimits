@@ -29,7 +29,7 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
                 $"The registered repository directory is missing: {project.RepositoryPath}");
         }
 
-        var rootResult = await _runner.RunAsync(project.RepositoryPath, ["rev-parse", "--show-toplevel"], cancellationToken);
+        var rootResult = await _runner.RunAsync(project.RepositoryPath, ["rev-parse", "--show-toplevel"], cancellationToken).ConfigureAwait(false);
         if (rootResult.ExitCode != 0)
         {
             throw new GitOperationException(
@@ -46,7 +46,7 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
         var branchResult = await _runner.RunAsync(
             repositoryRoot,
             ["symbolic-ref", "--quiet", "--short", "HEAD"],
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
         string? branch;
         if (branchResult.ExitCode == 0 && !branchResult.StandardOutputTruncated)
         {
@@ -66,7 +66,7 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
         var headResult = await _runner.RunAsync(
             repositoryRoot,
             ["rev-parse", "--verify", "--quiet", "HEAD"],
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
         var hasCommit = headResult.ExitCode == 0;
         if (headResult.ExitCode is not (0 or 1) || (hasCommit && headResult.StandardOutputTruncated))
         {
@@ -78,7 +78,7 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
         var statusResult = await _runner.RunAsync(
             repositoryRoot,
             ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"],
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
         if (statusResult.ExitCode != 0)
         {
             throw new GitOperationException(
@@ -106,7 +106,7 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
             project.RemoteName,
             hasCommit,
             warnings,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
 
         return new RepositorySnapshot(
             project.Id,
@@ -138,7 +138,7 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
         string? branch,
         string? projectRemote,
         bool hasCommit,
-        ICollection<string> warnings,
+        List<string> warnings,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(branch))
@@ -155,11 +155,13 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
         var configuredRemote = await ReadConfigAsync(
             repositoryRoot,
             $"branch.{branch}.remote",
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
         var mergeRef = await ReadConfigAsync(
             repositoryRoot,
             $"branch.{branch}.merge",
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        configuredRemote = string.IsNullOrWhiteSpace(configuredRemote) ? null : configuredRemote;
+        mergeRef = string.IsNullOrWhiteSpace(mergeRef) ? null : mergeRef;
 
         var selectedRemote = !string.IsNullOrWhiteSpace(projectRemote)
             ? projectRemote
@@ -179,7 +181,7 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
         var resolved = await _runner.RunAsync(
             repositoryRoot,
             ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options", "@{upstream}"],
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
         string upstreamRef;
         if (resolved.ExitCode == 0 && !resolved.StandardOutputTruncated)
         {
@@ -201,7 +203,7 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
         var exists = await _runner.RunAsync(
             repositoryRoot,
             ["rev-parse", "--verify", "--quiet", "--end-of-options", upstreamRef],
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
         if (exists.ExitCode == 1)
         {
             warnings.Add($"The local tracking reference for '{displayUpstream}' is missing. Fetch explicitly to refresh it; no fetch was performed.");
@@ -223,10 +225,13 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
         var countResult = await _runner.RunAsync(
             repositoryRoot,
             ["rev-list", "--left-right", "--count", $"HEAD...{upstreamRef}"],
-            cancellationToken);
-        if (countResult.ExitCode != 0)
+            cancellationToken).ConfigureAwait(false);
+        if (countResult.ExitCode != 0 || countResult.StandardOutputTruncated)
         {
-            warnings.Add($"Unable to compare HEAD with '{displayUpstream}': {Bound(countResult.StandardError)}");
+            var reason = countResult.StandardOutputTruncated
+                ? "Git returned a truncated upstream comparison result."
+                : $"Unable to compare HEAD with '{displayUpstream}': {Bound(countResult.StandardError)}";
+            warnings.Add(reason);
             return new UpstreamInfo(selectedRemote, displayUpstream, UpstreamComparisonState.Unavailable, null, null);
         }
 
@@ -254,7 +259,7 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
         string key,
         CancellationToken cancellationToken)
     {
-        var result = await _runner.RunAsync(repositoryRoot, ["config", "--get", key], cancellationToken);
+        var result = await _runner.RunAsync(repositoryRoot, ["config", "--get", key], cancellationToken).ConfigureAwait(false);
         if (result.ExitCode == 0 && !result.StandardOutputTruncated)
         {
             return TrimLineEnding(result.StandardOutput);
@@ -379,7 +384,18 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
         return normalized.Length <= 800 ? normalized : normalized[..800] + "…";
     }
 
-    private static string TrimLineEnding(string value) => value.TrimEnd('\r', '\n');
+    private static string TrimLineEnding(string value)
+    {
+        if (value.EndsWith("\r\n", StringComparison.Ordinal))
+        {
+            return value[..^2];
+        }
+
+        return value.EndsWith('\r', StringComparison.Ordinal)
+            || value.EndsWith('\n', StringComparison.Ordinal)
+            ? value[..^1]
+            : value;
+    }
 
     private static GitOperationException CommandFailure(string operation, GitCommandResult result)
     {
@@ -408,7 +424,7 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
             }
             else if (char.IsControl(character))
             {
-                builder.Append($"\\u{(int)character:X4}");
+                builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"\\u{(int)character:X4}");
             }
             else
             {
