@@ -37,7 +37,7 @@ public sealed class CliApplication(
     private readonly IRepositoryDiscovery? _repositoryDiscovery = repositoryDiscovery;
 
     public async Task<int> RunAsync(
-        IReadOnlyList<string> arguments,
+        IList<string> arguments,
         bool inputIsRedirected,
         CancellationToken cancellationToken = default)
     {
@@ -520,7 +520,7 @@ public sealed class CliApplication(
     private async Task WriteJsonErrorAsync(
         string code,
         string message,
-        IReadOnlyList<ConfigurationIssue>? issues = null)
+        IList<ConfigurationIssue>? issues = null)
     {
         var payload = new
         {

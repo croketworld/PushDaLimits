@@ -1,10 +1,10 @@
 namespace PushDaLimits.Core.Configuration;
 
-public sealed class ConfigurationValidationException(IReadOnlyList<ConfigurationIssue> issues) : Exception(CreateMessage(issues)), IConfigurationResult
+public sealed class ConfigurationValidationException(IList<ConfigurationIssue> issues) : Exception(CreateMessage(issues)), IConfigurationResult
 {
-    public IReadOnlyList<ConfigurationIssue> Issues { get; } = issues;
+    public IList<ConfigurationIssue> Issues { get; } = issues;
 
-    private static string CreateMessage(IReadOnlyList<ConfigurationIssue> issues)
+    private static string CreateMessage(IList<ConfigurationIssue> issues)
     {
         ArgumentNullException.ThrowIfNull(issues);
         return string.Join(Environment.NewLine, issues.Select(issue => issue.Message));

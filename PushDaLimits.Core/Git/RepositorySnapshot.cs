@@ -7,14 +7,14 @@ public sealed record RepositorySnapshot(
     bool IsDetachedHead,
     string? HeadSha,
     bool HasCommit,
-    IReadOnlyList<WorkingTreePath> Changes,
+    IList<WorkingTreePath> Changes,
     string? SelectedRemote,
     string? Upstream,
     UpstreamComparisonState UpstreamState,
     int? Ahead,
     int? Behind,
     DateTimeOffset CapturedAtUtc,
-    IReadOnlyList<string> Warnings)
+    IList<string> Warnings)
 {
     public int? TotalChangeCount { get; init; }
 

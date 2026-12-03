@@ -4,7 +4,7 @@ namespace PushDaLimits.Cli;
 
 public sealed class CliCommandParser
 {
-    public CliParseResult Parse(IReadOnlyList<string> arguments)
+    public CliParseResult Parse(IList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
 
@@ -49,7 +49,7 @@ public sealed class CliCommandParser
         };
     }
 
-    private static CliParseResult ParseProjectList(IReadOnlyList<string> arguments)
+    private static CliParseResult ParseProjectList(IList<string> arguments)
     {
         if (arguments.Count == 2)
         {
@@ -61,7 +61,7 @@ public sealed class CliCommandParser
             : CliParseResult.Failure("Usage: project list [--json]");
     }
 
-    private static CliParseResult ParseProjectShow(IReadOnlyList<string> arguments)
+    private static CliParseResult ParseProjectShow(IList<string> arguments)
     {
         if (arguments.Count is 3 or 4 && !string.IsNullOrWhiteSpace(arguments[2]) && !arguments[2].StartsWith("--", StringComparison.Ordinal))
         {
@@ -79,7 +79,7 @@ public sealed class CliCommandParser
         return CliParseResult.Failure("Usage: project show <id> [--json]");
     }
 
-    private static CliParseResult ParseProjectAdd(IReadOnlyList<string> arguments)
+    private static CliParseResult ParseProjectAdd(IList<string> arguments)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var index = 2; index < arguments.Count; index++)
@@ -127,14 +127,14 @@ public sealed class CliCommandParser
             RemoteName: values.GetValueOrDefault("--remote")));
     }
 
-    private static CliParseResult ParseProjectRemove(IReadOnlyList<string> arguments)
+    private static CliParseResult ParseProjectRemove(IList<string> arguments)
     {
         return arguments.Count == 3 && !string.IsNullOrWhiteSpace(arguments[2]) && !arguments[2].StartsWith("--", StringComparison.Ordinal)
             ? CliParseResult.Success(new CliCommand(CliCommandKind.ProjectRemove, Id: arguments[2]))
             : CliParseResult.Failure("Usage: project remove <id>");
     }
 
-    private static CliParseResult ParseProjectStatus(IReadOnlyList<string> arguments)
+    private static CliParseResult ParseProjectStatus(IList<string> arguments)
     {
         if (arguments.Count is 3 or 4
             && !string.IsNullOrWhiteSpace(arguments[2])
@@ -154,7 +154,7 @@ public sealed class CliCommandParser
         return CliParseResult.Failure("Usage: project status <id> [--json]");
     }
 
-    private static CliParseResult ParseProjectDiscover(IReadOnlyList<string> arguments)
+    private static CliParseResult ParseProjectDiscover(IList<string> arguments)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var json = false;

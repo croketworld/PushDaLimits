@@ -420,7 +420,7 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
     }
 
     private sealed record WorkingTreeStatus(
-        IReadOnlyList<WorkingTreePath> Changes,
+        IList<WorkingTreePath> Changes,
         int? TotalChangeCount,
         int? TotalStagedCount,
         int? TotalUnstagedCount,

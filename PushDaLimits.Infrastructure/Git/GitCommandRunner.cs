@@ -41,7 +41,7 @@ public sealed class GitCommandRunner
 
     public async Task<GitCommandResult> RunAsync(
         string workingDirectory,
-        IReadOnlyList<string> arguments,
+        IList<string> arguments,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);

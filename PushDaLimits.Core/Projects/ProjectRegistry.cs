@@ -33,7 +33,7 @@ public sealed class ProjectRegistry
         }
     }
 
-    public async Task<IReadOnlyList<ProjectRegistration>> ListAsync(CancellationToken cancellationToken = default)
+    public async Task<IList<ProjectRegistration>> ListAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
         try

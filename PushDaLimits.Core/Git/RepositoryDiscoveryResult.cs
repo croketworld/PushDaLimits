@@ -6,5 +6,5 @@ public sealed record RepositoryDiscoveryResult(
     int DirectoriesVisited,
     bool IsComplete,
     bool IsTruncated,
-    IReadOnlyList<DiscoveredRepository> Repositories,
-    IReadOnlyList<string> Warnings);
+    IList<DiscoveredRepository> Repositories,
+    IList<string> Warnings);
