@@ -17,4 +17,36 @@ public sealed class GitCommandRunnerTests
 
         Assert.Equal(GitFailureKind.Timeout, exception.Kind);
     }
+
+    [Fact]
+    public async Task BoundsAndReportsStandardOutputTruncation()
+    {
+        using var temp = new TemporaryDirectory();
+        var runner = new GitCommandRunner(maximumStandardOutputCharacters: 4);
+
+        var result = await runner.RunAsync(
+            temp.Path,
+            ["--version"],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(4, result.StandardOutput.Length);
+        Assert.True(result.StandardOutputTruncated);
+    }
+
+    [Fact]
+    public async Task BoundsAndReportsStandardErrorTruncation()
+    {
+        using var temp = new TemporaryDirectory();
+        var runner = new GitCommandRunner(maximumStandardErrorCharacters: 4);
+
+        var result = await runner.RunAsync(
+            temp.Path,
+            ["command-that-does-not-exist"],
+            TestContext.Current.CancellationToken);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Equal(4, result.StandardError.Length);
+        Assert.True(result.StandardErrorTruncated);
+    }
 }

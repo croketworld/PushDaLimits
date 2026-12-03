@@ -7,15 +7,36 @@ namespace PushDaLimits.Infrastructure.Git;
 
 public sealed class GitCommandRunner
 {
-    private readonly TimeSpan _timeout;
+    public const int DefaultMaximumStandardOutputCharacters = 4_000_000;
+    public const int DefaultMaximumStandardErrorCharacters = 64_000;
 
-    public GitCommandRunner(TimeSpan? timeout = null)
+    private readonly TimeSpan _timeout;
+    private readonly int _maximumStandardOutputCharacters;
+    private readonly int _maximumStandardErrorCharacters;
+
+    public GitCommandRunner(
+        TimeSpan? timeout = null,
+        int maximumStandardOutputCharacters = DefaultMaximumStandardOutputCharacters,
+        int maximumStandardErrorCharacters = DefaultMaximumStandardErrorCharacters)
     {
         _timeout = timeout ?? TimeSpan.FromSeconds(15);
         if (_timeout <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Git command timeout must be positive.");
         }
+
+        if (maximumStandardOutputCharacters <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maximumStandardOutputCharacters));
+        }
+
+        if (maximumStandardErrorCharacters <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maximumStandardErrorCharacters));
+        }
+
+        _maximumStandardOutputCharacters = maximumStandardOutputCharacters;
+        _maximumStandardErrorCharacters = maximumStandardErrorCharacters;
     }
 
     public async Task<GitCommandResult> RunAsync(
@@ -63,8 +84,14 @@ public sealed class GitCommandRunner
                 exception);
         }
 
-        var standardOutputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var standardErrorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        var standardOutputTask = ReadBoundedAsync(
+            process.StandardOutput,
+            _maximumStandardOutputCharacters,
+            cancellationToken);
+        var standardErrorTask = ReadBoundedAsync(
+            process.StandardError,
+            _maximumStandardErrorCharacters,
+            cancellationToken);
         using var timeoutSource = new CancellationTokenSource(_timeout);
         using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
@@ -89,10 +116,14 @@ public sealed class GitCommandRunner
             throw;
         }
 
+        var standardOutput = await standardOutputTask;
+        var standardError = await standardErrorTask;
         return new GitCommandResult(
             process.ExitCode,
-            await standardOutputTask,
-            await standardErrorTask);
+            standardOutput.Text,
+            standardError.Text,
+            standardOutput.Truncated,
+            standardError.Truncated);
     }
 
     private static void Kill(Process process)
@@ -114,7 +145,39 @@ public sealed class GitCommandRunner
         }
     }
 
-    private static async Task DrainAsync(Task<string> standardOutputTask, Task<string> standardErrorTask)
+    private static async Task<BoundedText> ReadBoundedAsync(
+        StreamReader reader,
+        int maximumCharacters,
+        CancellationToken cancellationToken)
+    {
+        var builder = new StringBuilder(Math.Min(maximumCharacters, 8192));
+        var buffer = new char[8192];
+        var truncated = false;
+        while (true)
+        {
+            var read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken);
+            if (read == 0)
+            {
+                break;
+            }
+
+            var available = maximumCharacters - builder.Length;
+            if (available > 0)
+            {
+                var accepted = Math.Min(available, read);
+                builder.Append(buffer, 0, accepted);
+                truncated |= accepted < read;
+            }
+            else
+            {
+                truncated = true;
+            }
+        }
+
+        return new BoundedText(builder.ToString(), truncated);
+    }
+
+    private static async Task DrainAsync(Task<BoundedText> standardOutputTask, Task<BoundedText> standardErrorTask)
     {
         try
         {
@@ -124,5 +187,11 @@ public sealed class GitCommandRunner
         {
             // Output reads used the caller token; process termination is the primary outcome.
         }
+        catch (IOException)
+        {
+            // Closing a pipe while the process tree is terminated is expected.
+        }
     }
+
+    private sealed record BoundedText(string Text, bool Truncated);
 }

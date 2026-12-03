@@ -1,6 +1,6 @@
 namespace PushDaLimits.Core.Configuration;
 
-public sealed class ConfigurationValidationResult
+public sealed class ConfigurationValidationResult : IConfigurationResult
 {
     public ConfigurationValidationResult(IReadOnlyList<ConfigurationIssue> issues)
     {

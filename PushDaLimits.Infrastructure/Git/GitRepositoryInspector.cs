@@ -1,10 +1,14 @@
 using PushDaLimits.Core.Configuration;
 using PushDaLimits.Core.Git;
+using System.Globalization;
+using System.Text;
 
 namespace PushDaLimits.Infrastructure.Git;
 
 public sealed class GitRepositoryInspector : IGitRepositoryInspector
 {
+    public const int MaximumReportedWorkingTreePaths = 100;
+
     private const string NoFetchWarning = "Comparison uses local tracking data; no fetch was performed, so remote freshness is unknown.";
     private readonly GitCommandRunner _runner;
 
@@ -33,20 +37,43 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
                 $"The registered directory is not a Git working repository: {project.RepositoryPath}");
         }
 
-        var repositoryRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootResult.StandardOutput.Trim()));
+        if (rootResult.StandardOutputTruncated)
+        {
+            throw new GitOperationException(GitFailureKind.CommandFailed, "Git repository root output exceeded its safety limit.");
+        }
+
+        var repositoryRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(TrimLineEnding(rootResult.StandardOutput)));
         var branchResult = await _runner.RunAsync(
             repositoryRoot,
             ["symbolic-ref", "--quiet", "--short", "HEAD"],
             cancellationToken);
-        var branch = branchResult.ExitCode == 0 ? branchResult.StandardOutput.Trim() : null;
+        string? branch;
+        if (branchResult.ExitCode == 0 && !branchResult.StandardOutputTruncated)
+        {
+            branch = TrimLineEnding(branchResult.StandardOutput);
+        }
+        else if (branchResult.ExitCode == 1)
+        {
+            branch = null;
+        }
+        else
+        {
+            throw CommandFailure("Unable to resolve the current Git branch", branchResult);
+        }
+
         var detached = branch is null;
 
         var headResult = await _runner.RunAsync(
             repositoryRoot,
-            ["rev-parse", "--verify", "HEAD"],
+            ["rev-parse", "--verify", "--quiet", "HEAD"],
             cancellationToken);
         var hasCommit = headResult.ExitCode == 0;
-        var headSha = hasCommit ? headResult.StandardOutput.Trim() : null;
+        if (headResult.ExitCode is not (0 or 1) || (hasCommit && headResult.StandardOutputTruncated))
+        {
+            throw CommandFailure("Unable to resolve Git HEAD", headResult);
+        }
+
+        var headSha = hasCommit ? TrimLineEnding(headResult.StandardOutput) : null;
 
         var statusResult = await _runner.RunAsync(
             repositoryRoot,
@@ -59,8 +86,15 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
                 $"Unable to read Git working-tree status: {Bound(statusResult.StandardError)}");
         }
 
-        var changes = ParsePorcelain(statusResult.StandardOutput);
+        var status = ParsePorcelain(statusResult.StandardOutput, statusResult.StandardOutputTruncated);
         var warnings = new List<string>();
+        if (status.ChangesTruncated)
+        {
+            warnings.Add(statusResult.StandardOutputTruncated
+                ? "Git status exceeded its output safety limit. Only complete leading paths are shown; aggregate change counts are unavailable."
+                : $"Git status found {status.TotalChangeCount} paths; only the first {MaximumReportedWorkingTreePaths} are included in this snapshot.");
+        }
+
         if (detached)
         {
             warnings.Add("HEAD is detached; no branch-specific upstream comparison is available.");
@@ -81,14 +115,22 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
             detached,
             headSha,
             hasCommit,
-            changes,
+            status.Changes,
             upstreamInfo.SelectedRemote,
             upstreamInfo.Upstream,
             upstreamInfo.State,
             upstreamInfo.Ahead,
             upstreamInfo.Behind,
             DateTimeOffset.UtcNow,
-            warnings);
+            warnings)
+        {
+            TotalChangeCount = status.TotalChangeCount,
+            TotalStagedCount = status.TotalStagedCount,
+            TotalUnstagedCount = status.TotalUnstagedCount,
+            TotalUntrackedCount = status.TotalUntrackedCount,
+            TotalConflictCount = status.TotalConflictCount,
+            ChangesTruncated = status.ChangesTruncated
+        };
     }
 
     private async Task<UpstreamInfo> ResolveUpstreamAsync(
@@ -136,19 +178,31 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
 
         var resolved = await _runner.RunAsync(
             repositoryRoot,
-            ["rev-parse", "--verify", "--symbolic-full-name", "@{upstream}"],
+            ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options", "@{upstream}"],
             cancellationToken);
-        var upstreamRef = resolved.ExitCode == 0
-            ? resolved.StandardOutput.Trim()
-            : BuildExpectedUpstreamRef(configuredRemote, mergeRef);
+        string upstreamRef;
+        if (resolved.ExitCode == 0 && !resolved.StandardOutputTruncated)
+        {
+            upstreamRef = TrimLineEnding(resolved.StandardOutput);
+        }
+        else if (resolved.ExitCode == 1)
+        {
+            upstreamRef = BuildExpectedUpstreamRef(configuredRemote, mergeRef);
+        }
+        else
+        {
+            warnings.Add($"Unable to resolve the configured upstream: {Bound(resolved.StandardError)}");
+            return new UpstreamInfo(selectedRemote, DisplayUpstream(configuredRemote, mergeRef), UpstreamComparisonState.Unavailable, null, null);
+        }
+
         var displayUpstream = DisplayRef(upstreamRef, configuredRemote, mergeRef);
         selectedRemote ??= configuredRemote == "." ? null : configuredRemote;
 
         var exists = await _runner.RunAsync(
             repositoryRoot,
-            ["rev-parse", "--verify", "--quiet", upstreamRef],
+            ["rev-parse", "--verify", "--quiet", "--end-of-options", upstreamRef],
             cancellationToken);
-        if (exists.ExitCode != 0)
+        if (exists.ExitCode == 1)
         {
             warnings.Add($"The local tracking reference for '{displayUpstream}' is missing. Fetch explicitly to refresh it; no fetch was performed.");
             return new UpstreamInfo(
@@ -157,6 +211,12 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
                 UpstreamComparisonState.TrackingReferenceMissing,
                 null,
                 null);
+        }
+
+        if (exists.ExitCode != 0)
+        {
+            warnings.Add($"Unable to verify upstream reference '{displayUpstream}': {Bound(exists.StandardError)}");
+            return new UpstreamInfo(selectedRemote, displayUpstream, UpstreamComparisonState.Unavailable, null, null);
         }
 
         warnings.Add(NoFetchWarning);
@@ -172,8 +232,8 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
 
         var counts = countResult.StandardOutput.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (counts.Length != 2
-            || !int.TryParse(counts[0], out var ahead)
-            || !int.TryParse(counts[1], out var behind))
+            || !int.TryParse(counts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var ahead)
+            || !int.TryParse(counts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var behind))
         {
             warnings.Add("Git returned an unrecognized upstream comparison result.");
             return new UpstreamInfo(selectedRemote, displayUpstream, UpstreamComparisonState.Unavailable, null, null);
@@ -195,25 +255,79 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
         CancellationToken cancellationToken)
     {
         var result = await _runner.RunAsync(repositoryRoot, ["config", "--get", key], cancellationToken);
-        return result.ExitCode == 0 ? result.StandardOutput.Trim() : null;
+        if (result.ExitCode == 0 && !result.StandardOutputTruncated)
+        {
+            return TrimLineEnding(result.StandardOutput);
+        }
+
+        if (result.ExitCode == 1)
+        {
+            return null;
+        }
+
+        throw CommandFailure($"Unable to read Git configuration key '{key}'", result);
     }
 
-    private static IReadOnlyList<WorkingTreePath> ParsePorcelain(string output)
+    private static WorkingTreeStatus ParsePorcelain(string output, bool outputTruncated)
     {
         var changes = new List<WorkingTreePath>();
-        foreach (var entry in output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        var totalChangeCount = 0;
+        var totalStagedCount = 0;
+        var totalUnstagedCount = 0;
+        var totalUntrackedCount = 0;
+        var totalConflictCount = 0;
+        var start = 0;
+
+        for (var index = 0; index < output.Length; index++)
         {
-            if (entry.Length < 3 || entry[2] != ' ')
+            if (output[index] != '\0')
+            {
+                continue;
+            }
+
+            var length = index - start;
+            if (length == 0)
+            {
+                start = index + 1;
+                continue;
+            }
+
+            if (length < 4 || output[start + 2] != ' ')
             {
                 throw new GitOperationException(
                     GitFailureKind.CommandFailed,
                     "Git returned malformed porcelain status data.");
             }
 
-            changes.Add(new WorkingTreePath(entry[3..], entry[0], entry[1]));
+            var change = new WorkingTreePath(output[(start + 3)..(start + length)], output[start], output[start + 1]);
+            totalChangeCount++;
+            totalStagedCount += change.IsStaged ? 1 : 0;
+            totalUnstagedCount += change.IsUnstaged ? 1 : 0;
+            totalUntrackedCount += change.IsUntracked ? 1 : 0;
+            totalConflictCount += change.IsConflicted ? 1 : 0;
+            if (changes.Count < MaximumReportedWorkingTreePaths)
+            {
+                changes.Add(change);
+            }
+
+            start = index + 1;
         }
 
-        return changes;
+        if (start < output.Length && !outputTruncated)
+        {
+            throw new GitOperationException(
+                GitFailureKind.CommandFailed,
+                "Git returned an unterminated porcelain status record.");
+        }
+
+        return new WorkingTreeStatus(
+            changes,
+            outputTruncated ? null : totalChangeCount,
+            outputTruncated ? null : totalStagedCount,
+            outputTruncated ? null : totalUnstagedCount,
+            outputTruncated ? null : totalUntrackedCount,
+            outputTruncated ? null : totalConflictCount,
+            outputTruncated || totalChangeCount > MaximumReportedWorkingTreePaths);
     }
 
     private static string BuildExpectedUpstreamRef(string remote, string mergeRef)
@@ -261,9 +375,58 @@ public sealed class GitRepositoryInspector : IGitRepositoryInspector
 
     private static string Bound(string value)
     {
-        var normalized = value.Trim();
+        var normalized = EscapeControls(value).Trim();
         return normalized.Length <= 800 ? normalized : normalized[..800] + "…";
     }
+
+    private static string TrimLineEnding(string value) => value.TrimEnd('\r', '\n');
+
+    private static GitOperationException CommandFailure(string operation, GitCommandResult result)
+    {
+        var diagnostic = Bound(result.StandardError);
+        var truncationNote = result.StandardErrorTruncated ? " (diagnostic truncated)" : string.Empty;
+        var detail = string.IsNullOrEmpty(diagnostic) ? string.Empty : $": {diagnostic}{truncationNote}";
+        return new GitOperationException(GitFailureKind.CommandFailed, $"{operation} failed{detail}");
+    }
+
+    private static string EscapeControls(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        foreach (var character in value)
+        {
+            if (character == '\r')
+            {
+                builder.Append("\\r");
+            }
+            else if (character == '\n')
+            {
+                builder.Append("\\n");
+            }
+            else if (character == '\t')
+            {
+                builder.Append("\\t");
+            }
+            else if (char.IsControl(character))
+            {
+                builder.Append($"\\u{(int)character:X4}");
+            }
+            else
+            {
+                builder.Append(character);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private sealed record WorkingTreeStatus(
+        IReadOnlyList<WorkingTreePath> Changes,
+        int? TotalChangeCount,
+        int? TotalStagedCount,
+        int? TotalUnstagedCount,
+        int? TotalUntrackedCount,
+        int? TotalConflictCount,
+        bool ChangesTruncated);
 
     private sealed record UpstreamInfo(
         string? SelectedRemote,

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PushDaLimits.Core.Configuration;
@@ -7,7 +8,14 @@ using PushDaLimits.Infrastructure.Configuration;
 
 namespace PushDaLimits.Cli;
 
-public sealed class CliApplication
+public sealed class CliApplication(
+    ProjectRegistry projectRegistry,
+    TextReader input,
+    TextWriter output,
+    TextWriter error,
+    CliCommandParser? parser = null,
+    GitStatusService? gitStatusService = null,
+    IRepositoryDiscovery? repositoryDiscovery = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -20,31 +28,13 @@ public sealed class CliApplication
         JsonOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
     }
 
-    private readonly ProjectRegistry _projectRegistry;
-    private readonly TextReader _input;
-    private readonly TextWriter _output;
-    private readonly TextWriter _error;
-    private readonly CliCommandParser _parser;
-    private readonly GitStatusService? _gitStatusService;
-    private readonly IRepositoryDiscovery? _repositoryDiscovery;
-
-    public CliApplication(
-        ProjectRegistry projectRegistry,
-        TextReader input,
-        TextWriter output,
-        TextWriter error,
-        CliCommandParser? parser = null,
-        GitStatusService? gitStatusService = null,
-        IRepositoryDiscovery? repositoryDiscovery = null)
-    {
-        _projectRegistry = projectRegistry;
-        _input = input;
-        _output = output;
-        _error = error;
-        _parser = parser ?? new CliCommandParser();
-        _gitStatusService = gitStatusService;
-        _repositoryDiscovery = repositoryDiscovery;
-    }
+    private readonly ProjectRegistry _projectRegistry = projectRegistry;
+    private readonly TextReader _input = input;
+    private readonly TextWriter _output = output;
+    private readonly TextWriter _error = error;
+    private readonly CliCommandParser _parser = parser ?? new CliCommandParser();
+    private readonly GitStatusService? _gitStatusService = gitStatusService;
+    private readonly IRepositoryDiscovery? _repositoryDiscovery = repositoryDiscovery;
 
     public async Task<int> RunAsync(
         IReadOnlyList<string> arguments,
@@ -54,112 +44,93 @@ public sealed class CliApplication
         var parseResult = _parser.Parse(arguments);
         if (!parseResult.IsSuccess)
         {
-            await _error.WriteLineAsync(parseResult.Error);
-            await _error.WriteLineAsync();
-            await _output.WriteLineAsync(HelpText);
+            await _error.WriteLineAsync(parseResult.Error, cancellationToken);
+            await _error.WriteLineAsync(cancellationToken);
+            await _output.WriteLineAsync(HelpText, cancellationToken);
             return 2;
         }
 
         var command = parseResult.Command!;
-        if (command.Kind == CliCommandKind.Help)
+        int returnResponse = 0;
+        ConfigurationResult? configurationResult = null;
+        switch (command.Kind)
         {
-            await _output.WriteLineAsync(HelpText);
-            return 0;
-        }
+            case CliCommandKind.ConfigurationInitialize:
+            case CliCommandKind.ProjectAdd:
+            case CliCommandKind.ProjectDiscover:
+            case CliCommandKind.ProjectList:
+            case CliCommandKind.ProjectRemove:
+            case CliCommandKind.ProjectShow:
+            case CliCommandKind.ProjectStatus:
+                break;
+            case CliCommandKind.Help:
+                await _output.WriteLineAsync(HelpText, cancellationToken);
+                returnResponse = 0;
+                break;
+            case CliCommandKind.Menu:
+                try
+                {
+                    await _error.WriteLineAsync("No command was supplied and standard input is redirected. Run with --help or provide a command.", cancellationToken);
+                    returnResponse = await RunMenuAsync(cancellationToken);
+                }
 
-        if (command.Kind == CliCommandKind.Menu && inputIsRedirected)
-        {
-            await _error.WriteLineAsync("No command was supplied and standard input is redirected. Run with --help or provide a command.");
-            return 2;
+                catch (ConfigurationStoreException ex)
+                {
+                    configurationResult = new ConfigurationResult("configuration.store", "Configuration store error.", ex);
+                    returnResponse = 2;
+                }
+                catch (ConfigurationValidationException ex)
+                {
+                    configurationResult = new ConfigurationResult("configuration.invalid", "Configuration validation failed.", ex);
+                    returnResponse = 1;
+                }
+                catch (ArgumentException ex) when (command.Kind == CliCommandKind.ProjectDiscover)
+                {
+                    configurationResult = new ConfigurationResult("project.discovery.invalid", "Project discovery failed.", ex);
+                    returnResponse = 2;
+                }
+                catch (GitOperationException ex)
+                {
+                    configurationResult = new ConfigurationResult($"git.{ToErrorToken(ex.Kind)}", "Git operation failed.", ex);
+                    returnResponse = 4;
+                }
+                catch (OperationCanceledException ex)
+                {
+                    configurationResult = new ConfigurationResult("operation.cancelled", "Operation cancelled.", ex);
+                    returnResponse = 130;
+                }
+                catch (Exception ex)
+                {
+                    configurationResult = new ConfigurationResult("application.error", "An unexpected error occurred.", ex);
+                    returnResponse = 1;
+                }
+                    
+                break;
+            default:
+                try
+                {
+                    await _error.WriteLineAsync($"Unknown command kind: {command.Kind}", cancellationToken);
+                    returnResponse = 2;
+                }
+                catch (Exception ex)
+                {
+                    configurationResult = new ConfigurationResult("configuration.invalid", "Configuration validation failed.", ex);
+                    returnResponse = 1;
+                }
+                break;
         }
-
-        try
-        {
-            if (command.Kind == CliCommandKind.Menu)
-            {
-                return await RunMenuAsync(cancellationToken);
-            }
-
-            return await ExecuteAsync(command, cancellationToken);
-        }
-        catch (ConfigurationValidationException exception)
-        {
-            if (command.Json)
-            {
-                await WriteJsonErrorAsync("configuration.invalid", "Configuration validation failed.", exception.Issues);
-            }
-            else
-            {
-                await WriteIssuesAsync(exception.Issues);
-            }
-
-            return 2;
-        }
-        catch (ConfigurationStoreException exception)
-        {
-            if (command.Json)
-            {
-                await WriteJsonErrorAsync("configuration.store", exception.Message);
-            }
-            else
-            {
-                await _error.WriteLineAsync(exception.Message);
-            }
-
-            return 2;
-        }
-        catch (GitOperationException exception)
-        {
-            if (command.Json)
-            {
-                await WriteJsonErrorAsync($"git.{ToErrorToken(exception.Kind)}", exception.Message);
-            }
-            else
-            {
-                await _error.WriteLineAsync(exception.Message);
-            }
-
-            return 4;
-        }
-        catch (ArgumentException exception) when (command.Kind == CliCommandKind.ProjectDiscover)
-        {
-            if (command.Json)
-            {
-                await WriteJsonErrorAsync("project.discovery.invalid", exception.Message);
-            }
-            else
-            {
-                await _error.WriteLineAsync(exception.Message);
-            }
-
-            return 2;
-        }
-        catch (OperationCanceledException)
+        if(configurationResult != null && !configurationResult.IsValid)
         {
             if (command.Json)
             {
-                await WriteJsonErrorAsync("operation.cancelled", "Operation cancelled.");
+                await WriteJsonErrorAsync(configurationResult);
             }
             else
             {
-                await _error.WriteLineAsync("Operation cancelled.");
+                await WriteIssuesAsync(configurationResult.Issues);
             }
-
-            return 130;
         }
-        catch (Exception exception)
-        {
-            if (command.Json)
-            {
-                await WriteJsonErrorAsync("application.error", exception.Message);
-            }
-            else
-            {
-                await _error.WriteLineAsync($"Unexpected error: {exception.Message}");
-            }
-
-            return 1;
-        }
+        return returnResponse;
     }
 
     private async Task<int> ExecuteAsync(CliCommand command, CancellationToken cancellationToken)
@@ -252,24 +223,19 @@ public sealed class CliApplication
 
     private async Task<int> AddProjectAsync(CliCommand command, CancellationToken cancellationToken)
     {
-        string repositoryPath;
-        string exchangeDirectory;
-        try
+        if(string.IsNullOrWhiteSpace(command.Id)
+            || string.IsNullOrWhiteSpace(command.Name)
+            || string.IsNullOrWhiteSpace(command.RepositoryPath)
+            || string.IsNullOrWhiteSpace(command.ExchangeDirectory))
         {
-            repositoryPath = Path.GetFullPath(command.RepositoryPath!);
-            exchangeDirectory = Path.GetFullPath(command.ExchangeDirectory!);
-        }
-        catch (Exception exception) when (exception is ArgumentException or IOException or NotSupportedException)
-        {
-            await _error.WriteLineAsync($"Invalid project path: {exception.Message}");
+            await _error.WriteLineAsync("Project ID, name, repository path, and exchange directory are required.");
             return 2;
         }
-
         var project = new ProjectRegistration(
             command.Id!,
             command.Name!,
-            repositoryPath,
-            exchangeDirectory)
+            command.RepositoryPath,
+            command.ExchangeDirectory)
         {
             RemoteName = command.RemoteName
         };
@@ -318,15 +284,26 @@ public sealed class CliApplication
             return 0;
         }
 
-        await _output.WriteLineAsync($"Project: {project.Id} ({project.Name})");
-        await _output.WriteLineAsync($"Repository: {snapshot.RepositoryRoot}");
-        await _output.WriteLineAsync($"Branch: {(snapshot.IsDetachedHead ? "(detached HEAD)" : snapshot.Branch)}");
+        await _output.WriteLineAsync($"Project: {EscapeConsoleText(project.Id)} ({EscapeConsoleText(project.Name)})");
+        await _output.WriteLineAsync($"Repository: {EscapeConsoleText(snapshot.RepositoryRoot)}");
+        await _output.WriteLineAsync($"Branch: {EscapeConsoleText(snapshot.IsDetachedHead ? "(detached HEAD)" : snapshot.Branch ?? "(unknown)")}");
         await _output.WriteLineAsync($"HEAD: {snapshot.HeadSha ?? "(no commits)"}");
-        await _output.WriteLineAsync(snapshot.IsDirty
-            ? $"Working tree: dirty (staged {snapshot.StagedCount}, unstaged {snapshot.UnstagedCount}, untracked {snapshot.UntrackedCount}, conflicts {snapshot.ConflictCount})"
-            : "Working tree: clean");
-        await _output.WriteLineAsync($"Remote: {snapshot.SelectedRemote ?? "(not selected)"}");
-        await _output.WriteLineAsync($"Upstream: {snapshot.Upstream ?? "(none)"} [{snapshot.UpstreamState}]");
+        if (!snapshot.IsDirty)
+        {
+            await _output.WriteLineAsync("Working tree: clean");
+        }
+        else if (snapshot.TotalChangeCount is int totalChanges)
+        {
+            await _output.WriteLineAsync(
+                $"Working tree: dirty ({totalChanges} changes, staged {FormatCount(snapshot.TotalStagedCount)}, unstaged {FormatCount(snapshot.TotalUnstagedCount)}, untracked {FormatCount(snapshot.TotalUntrackedCount)}, conflicts {FormatCount(snapshot.TotalConflictCount)})");
+        }
+        else
+        {
+            await _output.WriteLineAsync($"Working tree: dirty (at least {snapshot.Changes.Count} paths shown; aggregate counts unavailable)");
+        }
+
+        await _output.WriteLineAsync($"Remote: {EscapeConsoleText(snapshot.SelectedRemote ?? "(not selected)")}");
+        await _output.WriteLineAsync($"Upstream: {EscapeConsoleText(snapshot.Upstream ?? "(none)")} [{snapshot.UpstreamState}]");
         if (snapshot.Ahead.HasValue && snapshot.Behind.HasValue)
         {
             await _output.WriteLineAsync($"Commits: ahead {snapshot.Ahead}, behind {snapshot.Behind}");
@@ -334,12 +311,12 @@ public sealed class CliApplication
 
         foreach (var change in snapshot.Changes)
         {
-            await _output.WriteLineAsync($"  {change.IndexStatus}{change.WorktreeStatus} {change.Path}");
+            await _output.WriteLineAsync($"  {change.IndexStatus}{change.WorktreeStatus} {EscapeConsoleText(change.Path)}");
         }
 
         foreach (var warning in snapshot.Warnings)
         {
-            await _output.WriteLineAsync($"Warning: {warning}");
+            await _output.WriteLineAsync($"Warning: {EscapeConsoleText(warning)}");
         }
 
         return 0;
@@ -350,41 +327,53 @@ public sealed class CliApplication
         var discovery = _repositoryDiscovery
             ?? throw new InvalidOperationException("Repository discovery is not configured in the CLI host.");
         var root = Path.GetFullPath(command.RepositoryPath!);
-        var repositories = await discovery.FindRepositoriesAsync(root, command.MaxDepth, cancellationToken);
+        var result = await discovery.FindRepositoriesAsync(root, command.MaxDepth, cancellationToken);
         if (command.Json)
         {
-            await _output.WriteLineAsync(JsonSerializer.Serialize(repositories, JsonOptions));
+            await _output.WriteLineAsync(JsonSerializer.Serialize(result, JsonOptions));
             return 0;
         }
 
-        if (repositories.Count == 0)
+        if (result.Repositories.Count == 0)
         {
-            await _output.WriteLineAsync($"No Git repositories found under '{root}' (maximum depth {command.MaxDepth}).");
-            return 0;
+            await _output.WriteLineAsync($"No Git repositories found under '{EscapeConsoleText(root)}'.");
+        }
+        else
+        {
+            await _output.WriteLineAsync("PATH\tKIND\tDEPTH");
+            foreach (var repository in result.Repositories)
+            {
+                await _output.WriteLineAsync($"{EscapeConsoleText(repository.Path)}\t{(repository.IsWorktree ? "worktree" : "repository")}\t{repository.Depth}");
+            }
         }
 
-        await _output.WriteLineAsync("PATH\tKIND\tDEPTH");
-        foreach (var repository in repositories)
+        await _output.WriteLineAsync(
+            $"Scanned {result.DirectoriesVisited} directories (maximum depth {result.RequestedMaxDepth}); complete: {result.IsComplete}, truncated: {result.IsTruncated}.");
+        foreach (var warning in result.Warnings)
         {
-            await _output.WriteLineAsync($"{repository.Path}\t{(repository.IsWorktree ? "worktree" : "repository")}\t{repository.Depth}");
+            await _output.WriteLineAsync($"Warning: {EscapeConsoleText(warning)}");
         }
 
         return 0;
     }
     private async Task<int> RunMenuAsync(CancellationToken cancellationToken)
     {
+        StringBuilder menuHeader = new();
+        menuHeader.AppendLine();
+        menuHeader.AppendLine("PushDaLimits — local Git/GitHub workflow coordination for AI coding agents");
+        menuHeader
+            .AppendLine("1. List projects")
+            .AppendLine("2. Add project")
+            .AppendLine("3. Show project")
+            .AppendLine("4. Remove project")
+            .AppendLine("5. Show Git status")
+            .AppendLine("6. Discover repositories")
+            .AppendLine("0. Exit")
+            .AppendLine("select an option by entering the number and pressing Enter.");
+
         while (true)
         {
-            await _output.WriteLineAsync();
-            await _output.WriteLineAsync("PushDaLimits");
-            await _output.WriteLineAsync("1. List projects");
-            await _output.WriteLineAsync("2. Add project");
-            await _output.WriteLineAsync("3. Show project");
-            await _output.WriteLineAsync("4. Remove project");
-            await _output.WriteLineAsync("5. Show Git status");
-            await _output.WriteLineAsync("6. Discover repositories");
-            await _output.WriteLineAsync("0. Exit");
-            await _output.WriteAsync("Select an option: ");
+            await _output.WriteAsync(menuHeader.ToString(), cancellationToken);
 
             var selection = await _input.ReadLineAsync(cancellationToken);
             if (selection is null || selection == "0")
@@ -392,145 +381,140 @@ public sealed class CliApplication
                 return 0;
             }
 
-            try
+            switch (selection)
             {
-                switch (selection)
-                {
-                    case "1":
-                        await ListProjectsAsync(json: false, cancellationToken);
-                        break;
-                    case "2":
-                        await AddProjectFromMenuAsync(cancellationToken);
-                        break;
-                    case "3":
-                        await ShowProjectFromMenuAsync(cancellationToken);
-                        break;
-                    case "4":
-                        await RemoveProjectFromMenuAsync(cancellationToken);
-                        break;
-                    case "5":
-                        await ShowProjectStatusFromMenuAsync(cancellationToken);
-                        break;
-                    case "6":
-                        await DiscoverRepositoriesFromMenuAsync(cancellationToken);
-                        break;
-                    default:
-                        await _error.WriteLineAsync("Choose a menu option from 0 to 6.");
-                        break;
-                }
+                case "1":
+                    await ListProjectsAsync(json: false, cancellationToken);
+                    break;
+                case "2":
+                    await AddProjectFromMenuAsync(cancellationToken);
+                    break;
+                case "3":
+                    await ShowProjectFromMenuAsync(cancellationToken);
+                    break;
+                case "4":
+                    await RemoveProjectFromMenuAsync(cancellationToken);
+                    break;
+                case "5":
+                    await ShowProjectStatusFromMenuAsync(cancellationToken);
+                    break;
+                case "6":
+                    await DiscoverRepositoriesFromMenuAsync(cancellationToken);
+                    break;
+                default:
+                    await _error.WriteLineAsync("Choose a menu option from 0 to 6.");
+                    break;
             }
-            catch (ConfigurationValidationException exception)
-            {
-                await WriteIssuesAsync(exception.Issues);
-            }
-            catch (ConfigurationStoreException exception)
-            {
-                await _error.WriteLineAsync(exception.Message);
-            }
-            catch (GitOperationException exception)
-            {
-                await _error.WriteLineAsync(exception.Message);
-            }
-            catch (ArgumentException exception)
-            {
-                await _error.WriteLineAsync(exception.Message);
-            }
-            catch (Exception exception) when (exception is ArgumentException or IOException or NotSupportedException)
-            {
-                await _error.WriteLineAsync($"Invalid input: {exception.Message}");
-            }
-        }
+         }
     }
-
+    static bool IsnullOrEmpty(string? value) => string.IsNullOrWhiteSpace(value);
     private async Task AddProjectFromMenuAsync(CancellationToken cancellationToken)
     {
-        await _output.WriteAsync("Project ID: ");
-        var id = await _input.ReadLineAsync(cancellationToken);
-        await _output.WriteAsync("Display name: ");
+        await _output.WriteAsync("Project ID: ", cancellationToken);
+        var id = await _input.ReadLineAsync(cancellationToken);     
+        
+        await _output.WriteAsync("Display name: ", cancellationToken);
         var name = await _input.ReadLineAsync(cancellationToken);
-        await _output.WriteAsync("Repository directory: ");
-        var repositoryPath = await _input.ReadLineAsync(cancellationToken);
-        await _output.WriteAsync("Agent exchange directory: ");
-        var exchangeDirectory = await _input.ReadLineAsync(cancellationToken);
 
-        if (id is null || name is null || repositoryPath is null || exchangeDirectory is null)
+        await _output.WriteAsync("Repository directory: ", cancellationToken);
+        var repositoryPath = await _input.ReadLineAsync(cancellationToken);
+
+        await _output.WriteAsync("Agent exchange directory: ", cancellationToken);
+        var exchangeDirectory = await _input.ReadLineAsync(cancellationToken);
+        bool nullOrWhitespace = IsnullOrEmpty(id) || IsnullOrEmpty(name) || IsnullOrEmpty(repositoryPath) || IsnullOrEmpty(exchangeDirectory);
+
+        if (nullOrWhitespace)
         {
             return;
         }
-
+#pragma warning disable CS8604 // Posible argumento de referencia nulo anulada advertencia porque se está comprobando IsnullOrEmpty antes de usar las variables
+        string fullRepositoryPath = Path.GetFullPath(repositoryPath);
+        string fullExchangePath = Path.GetFullPath(exchangeDirectory);
+#pragma warning restore CS8604 // Posible argumento de referencia nulo
         var command = new CliCommand(
             CliCommandKind.ProjectAdd,
             id,
             name,
-            Path.GetFullPath(repositoryPath),
-            Path.GetFullPath(exchangeDirectory));
+            fullRepositoryPath,
+            fullExchangePath);
         await AddProjectAsync(command, cancellationToken);
     }
 
     private async Task ShowProjectFromMenuAsync(CancellationToken cancellationToken)
     {
-        await _output.WriteAsync("Project ID: ");
+        await _output.WriteAsync("Project ID: ", cancellationToken);
         var id = await _input.ReadLineAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(id))
+        if (IsnullOrEmpty(id))
         {
             return;
         }
 
+#pragma warning disable CS8604 // Posible argumento de referencia nulo porque se está comprobando IsnullOrEmpty antes de usar la variable
         await ShowProjectAsync(id, json: false, cancellationToken);
+#pragma warning restore CS8604 // Posible argumento de referencia nulo
     }
 
     private async Task RemoveProjectFromMenuAsync(CancellationToken cancellationToken)
     {
-        await _output.WriteAsync("Project ID: ");
+        await _output.WriteAsync("Project ID: ", cancellationToken);
         var id = await _input.ReadLineAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(id))
+        if (IsnullOrEmpty(id))
         {
             return;
         }
-
+#pragma warning disable CS8604 // Posible argumento de referencia nulo porque se está comprobando IsnullOrEmpty antes de usar la variable
         await RemoveProjectAsync(id, cancellationToken);
+#pragma warning restore CS8604 // Posible argumento de referencia nulo
     }
 
     private async Task ShowProjectStatusFromMenuAsync(CancellationToken cancellationToken)
     {
-        await _output.WriteAsync("Project ID: ");
+        await _output.WriteAsync("Project ID: ", cancellationToken);
         var id = await _input.ReadLineAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(id))
+        if (IsnullOrEmpty(id))
         {
             return;
         }
 
+#pragma warning disable CS8604 // Posible argumento de referencia nulo porque se está comprobando IsnullOrEmpty antes de usar la variable
         await ShowStatusAsync(id, json: false, cancellationToken);
+#pragma warning restore CS8604 // Posible argumento de referencia nulo
     }
 
     private async Task DiscoverRepositoriesFromMenuAsync(CancellationToken cancellationToken)
     {
-        await _output.WriteAsync("Search root: ");
+        await _output.WriteAsync("Search root: ", cancellationToken);
         var root = await _input.ReadLineAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(root))
+        if (IsnullOrEmpty(root))
         {
             return;
         }
 
-        await _output.WriteAsync("Maximum depth (0-20, default 3): ");
+        await _output.WriteAsync("Maximum depth (0-20, default 3): ", cancellationToken );
         var depthValue = await _input.ReadLineAsync(cancellationToken);
         var depth = 3;
-        if (!string.IsNullOrWhiteSpace(depthValue)
-            && !int.TryParse(depthValue, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out depth))
-        {
-            await _error.WriteLineAsync("Maximum depth must be a whole number between 0 and 20.");
+        bool noOk = !IsnullOrEmpty(depthValue) || IsnullOrEmpty(root) || !int.TryParse(depthValue, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out depth) || depth is < 0 or > 20;
+        if (noOk) { 
+            await _error.WriteLineAsync("Maximum depth must be a whole number between 0 and 20.", cancellationToken);
             return;
         }
-
-        if (depth is < 0 or > 20)
-        {
-            await _error.WriteLineAsync("Maximum depth must be a whole number between 0 and 20.");
-            return;
-        }
-
         await DiscoverRepositoriesAsync(
             new CliCommand(CliCommandKind.ProjectDiscover, RepositoryPath: root, MaxDepth: depth),
             cancellationToken);
+    }
+
+    private async Task WriteJsonErrorAsync(IConfigurationResult configurationResult)
+    {
+        ArgumentNullException.ThrowIfNull(configurationResult);
+        var payload = new
+        {
+            error = new
+            {
+                issues = configurationResult.Issues?.Select(issue => new { code = issue.Code, message = issue.Message })
+            }
+        };
+
+        await _output.WriteLineAsync(JsonSerializer.Serialize(payload, JsonOptions));
     }
 
     private async Task WriteJsonErrorAsync(
@@ -550,7 +534,7 @@ public sealed class CliApplication
 
         await _output.WriteLineAsync(JsonSerializer.Serialize(payload, JsonOptions));
     }
-    private async Task WriteIssuesAsync(IReadOnlyList<ConfigurationIssue> issues)
+    private async Task WriteIssuesAsync(IList<ConfigurationIssue> issues)
     {
         foreach (var issue in issues)
         {
@@ -587,5 +571,37 @@ public sealed class CliApplication
             GitFailureKind.Timeout => "timeout",
             _ => "failure"
         };
+    }
+
+    private static string FormatCount(int? count) => count?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown";
+
+    private static string EscapeConsoleText(string value)
+    {
+        var builder = new System.Text.StringBuilder(value.Length);
+        foreach (var character in value)
+        {
+            if (character == '\r')
+            {
+                builder.Append("\\r");
+            }
+            else if (character == '\n')
+            {
+                builder.Append("\\n");
+            }
+            else if (character == '\t')
+            {
+                builder.Append("\\t");
+            }
+            else if (char.IsControl(character))
+            {
+                builder.Append($"\\u{(int)character:X4}");
+            }
+            else
+            {
+                builder.Append(character);
+            }
+        }
+
+        return builder.ToString();
     }
 }

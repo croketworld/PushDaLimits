@@ -2,7 +2,7 @@ namespace PushDaLimits.Core.Git;
 
 public interface IRepositoryDiscovery
 {
-    Task<IReadOnlyList<DiscoveredRepository>> FindRepositoriesAsync(
+    Task<RepositoryDiscoveryResult> FindRepositoriesAsync(
         string root,
         int maxDepth,
         CancellationToken cancellationToken = default);

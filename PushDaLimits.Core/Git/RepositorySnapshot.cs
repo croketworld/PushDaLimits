@@ -16,7 +16,21 @@ public sealed record RepositorySnapshot(
     DateTimeOffset CapturedAtUtc,
     IReadOnlyList<string> Warnings)
 {
-    public bool IsDirty => Changes.Count > 0;
+    public int? TotalChangeCount { get; init; }
+
+    public int? TotalStagedCount { get; init; }
+
+    public int? TotalUnstagedCount { get; init; }
+
+    public int? TotalUntrackedCount { get; init; }
+
+    public int? TotalConflictCount { get; init; }
+
+    public bool ChangesTruncated { get; init; }
+
+    public bool IsDirty => TotalChangeCount.HasValue
+        ? TotalChangeCount.Value > 0
+        : Changes.Count > 0 || ChangesTruncated;
 
     public int StagedCount => Changes.Count(change => change.IsStaged);
 

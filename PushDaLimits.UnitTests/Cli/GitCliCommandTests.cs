@@ -130,8 +130,9 @@ public sealed class GitCliCommandTests
 
         Assert.Equal(0, exitCode);
         using var json = JsonDocument.Parse(output.ToString());
-        Assert.Equal(1, json.RootElement.GetArrayLength());
-        Assert.Equal(repository.Root, json.RootElement[0].GetProperty("path").GetString(), StringComparer.OrdinalIgnoreCase);
+        var repositories = json.RootElement.GetProperty("repositories");
+        Assert.Equal(1, repositories.GetArrayLength());
+        Assert.Equal(repository.Root, repositories[0].GetProperty("path").GetString(), StringComparer.OrdinalIgnoreCase);
         Assert.Empty(await registry.ListAsync(TestContext.Current.CancellationToken));
     }
 }

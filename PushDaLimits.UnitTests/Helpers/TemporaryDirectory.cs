@@ -19,21 +19,61 @@ internal sealed class TemporaryDirectory : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(Path))
+        if (!Directory.Exists(Path))
         {
-            foreach (var entry in Directory.EnumerateFileSystemEntries(Path, "*", SearchOption.AllDirectories))
+            return;
+        }
+
+        var pending = new Stack<(string Path, bool VisitAfterChildren)>();
+        pending.Push((Path, VisitAfterChildren: false));
+        while (pending.TryPop(out var entry))
+        {
+            FileAttributes attributes;
+            try
             {
-                try
-                {
-                    File.SetAttributes(entry, FileAttributes.Normal);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    // Best effort: some Git metadata can already have been removed by worktree cleanup.
-                }
+                attributes = File.GetAttributes(entry.Path);
+            }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                continue;
             }
 
-            Directory.Delete(Path, recursive: true);
+            var isDirectory = (attributes & FileAttributes.Directory) != 0;
+            var isReparsePoint = (attributes & FileAttributes.ReparsePoint) != 0;
+            if (isReparsePoint)
+            {
+                if (isDirectory)
+                {
+                    Directory.Delete(entry.Path, recursive: false);
+                }
+                else
+                {
+                    File.Delete(entry.Path);
+                }
+
+                continue;
+            }
+
+            if (isDirectory && !entry.VisitAfterChildren)
+            {
+                pending.Push((entry.Path, VisitAfterChildren: true));
+                foreach (var child in Directory.EnumerateFileSystemEntries(entry.Path, "*", SearchOption.TopDirectoryOnly))
+                {
+                    pending.Push((child, VisitAfterChildren: false));
+                }
+
+                continue;
+            }
+
+            File.SetAttributes(entry.Path, FileAttributes.Normal);
+            if (isDirectory)
+            {
+                Directory.Delete(entry.Path, recursive: false);
+            }
+            else
+            {
+                File.Delete(entry.Path);
+            }
         }
     }
 }
