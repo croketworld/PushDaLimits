@@ -21,6 +21,18 @@ internal sealed class TemporaryDirectory : IDisposable
     {
         if (Directory.Exists(Path))
         {
+            foreach (var entry in Directory.EnumerateFileSystemEntries(Path, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    File.SetAttributes(entry, FileAttributes.Normal);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // Best effort: some Git metadata can already have been removed by worktree cleanup.
+                }
+            }
+
             Directory.Delete(Path, recursive: true);
         }
     }

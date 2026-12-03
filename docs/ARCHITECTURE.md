@@ -1,6 +1,6 @@
 # Architecture overview
 
-**Status:** Proposed design<br>
+**Status:** Phases 1–2 implemented; later components remain proposed<br>
 **Updated:** 2026-12-03
 
 ## Design shape
@@ -42,13 +42,13 @@ A shared operation registry maps both interfaces to the same use cases. This kee
 
 Core owns operations such as registering a project, reading its state, generating a report, validating an agent request, running a configured test profile, and authorizing an allowed GitHub operation.
 
-Use cases return structured results. Interface adapters decide how to render those results as a table, Markdown, JSON, or MCP output.
+Use cases return structured results. Phase 2's `GitStatusService` resolves a registered project and calls the Git inspection port; the CLI renders the same result as human-readable output or JSON. Interface adapters decide how to render results as a table, Markdown, JSON, or MCP output.
 
 ### Git adapter
 
-Git is invoked as a child process with a fixed executable, argument list, explicit working directory, timeout, cancellation, and captured stdout/stderr. Do not construct shell command strings from branch names, paths, or agent-provided text.
+Git is invoked as a child process with a fixed executable, argument list, explicit working directory, a 15-second command timeout, cancellation, and captured stdout/stderr. Terminal prompting and optional locks are disabled for these read operations. Do not construct shell command strings from branch names, paths, or agent-provided text.
 
-Use machine-readable Git output where available. Resolve the repository root and current branch through Git itself; do not assume the selected directory is the root. Keep working-tree state separate from branch ancestry and upstream state.
+Use `git status --porcelain=v1 -z --untracked-files=all --no-renames` for machine-readable working-tree data. Resolve the repository root, current branch, and HEAD through Git itself; do not assume the selected directory is the root. Keep working-tree state separate from branch ancestry and upstream state. Ahead/behind counts compare only against the local tracking ref. Status never fetches, so it reports remote freshness as unknown rather than claiming the remote is current or reachable.
 
 ### GitHub adapter
 
@@ -70,7 +70,7 @@ Use an atomic file-write pattern for reports and request status transitions. Add
 
 ## Project registration and discovery
 
-The primary source of project roots is explicit registration. Optional discovery scans only user-configured roots and a bounded depth, recognizes normal repositories and worktrees, skips ignored/system directories, and reports ambiguous matches rather than selecting one silently.
+The primary source of project roots is explicit registration. `project discover` scans a caller-supplied root to a bounded depth (maximum 20), recognizes normal repositories and `.git` file worktrees, skips common generated/system directories, and does not follow directory reparse points. It reports candidates only; it never registers them automatically.
 
 Each repository is addressed by a stable project ID plus its resolved working directory. Revalidate the path before every operation to catch moved or removed repositories.
 
@@ -80,8 +80,9 @@ A snapshot should identify:
 
 - Project ID and resolved repository root.
 - Local branch, current HEAD SHA, and snapshot time.
-- Working-tree state, including staged, unstaged, and untracked counts and paths when requested.
-- Upstream branch if configured, ahead/behind counts, and whether comparison was available.
+- Working-tree state, including staged, unstaged, untracked, and conflict counts plus NUL-safe path records.
+- Upstream branch if configured, local ahead/behind counts, and an explicit state: no upstream, missing tracking ref, unavailable, equal, ahead, behind, or diverged.
+- A warning that local tracking data may be stale because status does not fetch.
 - Latest configured local test result and the exact SHA it tested.
 - GitHub branch/PR/check summary when the remote can be queried.
 - Warnings such as no upstream, detached HEAD, unavailable network, missing credentials, or stale data.

@@ -8,5 +8,7 @@ public enum CliCommandKind
     ProjectList,
     ProjectShow,
     ProjectAdd,
-    ProjectRemove
+    ProjectRemove,
+    ProjectStatus,
+    ProjectDiscover
 }

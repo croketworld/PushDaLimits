@@ -1,7 +1,7 @@
 # Local configuration contract
 
 **Schema version:** 1<br>
-**Status:** Implemented in Phase 1
+**Status:** Implemented in Phases 1–2
 
 PushDaLimits stores project registrations in one user-level JSON file. Configuration contains paths and non-secret project preferences only. It never stores GitHub tokens or other credentials.
 
@@ -37,7 +37,7 @@ After registering a project, the document contains an entry like:
       "name": "My App",
       "repositoryPath": "C:/src/my-app",
       "exchangeDirectory": "C:/agent-exchange/my-app",
-      "remoteName": null,
+      "remoteName": "origin",
       "defaultBranch": null
     }
   ]
@@ -56,25 +56,27 @@ Property names use camel case. The schema version is required. Unknown propertie
 - The exchange directory may be inside the repository if the owner chooses. Generated files there can show up in Git status.
 - The configuration must use a supported schema version. The app does not silently upgrade an unknown version.
 
-The application checks that registered paths exist. Phase 1 does not inspect Git metadata or change the contents of either directory; repository detection is part of Phase 2.
+The application checks that registered paths exist. The optional `remoteName` selects a preferred remote for status output; branch tracking configuration in Git determines upstream comparisons. Project discovery only reports candidates and never adds registrations automatically.
 
 ## CLI operations
 
 ~~~powershell
 dotnet run --project PushDaLimits.Cli -- config init
-dotnet run --project PushDaLimits.Cli -- project add --id my-app --name "My App" --repo "C:/src/my-app" --exchange-dir "C:/agent-exchange/my-app"
+dotnet run --project PushDaLimits.Cli -- project add --id my-app --name "My App" --repo "C:/src/my-app" --exchange-dir "C:/agent-exchange/my-app" --remote origin
 dotnet run --project PushDaLimits.Cli -- project list
 dotnet run --project PushDaLimits.Cli -- project list --json
 dotnet run --project PushDaLimits.Cli -- project show my-app --json
+dotnet run --project PushDaLimits.Cli -- project status my-app --json
+dotnet run --project PushDaLimits.Cli -- project discover --root "C:/src" --max-depth 3 --json
 dotnet run --project PushDaLimits.Cli -- project remove my-app
 ~~~
 
-The interactive menu calls the same ProjectRegistry service as these commands. Scripted commands do not prompt for stdin. Unregistering a project removes only its JSON entry; it does not delete repository or exchange files.
+`project status` is read-only. Ahead/behind counts compare HEAD with the last locally available upstream tracking ref; the command never fetches, so the remote's current freshness is unknown. A missing tracking ref is reported explicitly. `project discover` scans child directories to the requested bounded depth (0–20); depth 0 inspects immediate children of the search root. Discovery never registers a repository. The interactive menu exposes status and discovery as well. Scripted commands do not prompt for stdin. Unregistering a project removes only its JSON entry; it does not delete repository or exchange files.
 
 ## Persistence behavior
 
 Configuration writes use a temporary file in the same directory and then replace the target file. A process-local gate prevents concurrent mutations through one ProjectRegistry instance. Cross-process locking is reserved for the automation phase.
 
-For list/show commands with --json, failures are written to stdout as JSON with error.code, error.message, and an issues array when validation failed. Usage/configuration failures return exit code 2; unexpected failures return 1.
+For list/show/status/discovery commands with --json, failures are written to stdout as JSON with error.code and error.message, with an issues array when configuration validation failed. Usage/configuration failures return exit code 2; Git dependency or repository failures return exit code 4; unexpected failures return 1.
 
 The stable validation issue codes and CLI error categories are defined by the Core implementation and exercised by unit tests. Error messages include the field and the action needed to correct common invalid input.

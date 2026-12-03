@@ -83,13 +83,14 @@ The exchange directory is described in [Agent exchange contract](AGENT_EXCHANGE.
 
 ## 7. Git behavior
 
-- Resolve repository root and repository state using Git commands with an explicit working directory.
-- Use porcelain machine-readable status output, including NUL-delimited paths, to handle spaces and unusual file names.
-- Report staged, unstaged, and untracked changes separately.
-- Resolve current branch, detached HEAD, selected remote, upstream, and upstream availability explicitly.
-- Compare local and upstream ancestry to report ahead, behind, diverged, or equal.
-- A branch without an upstream is reported as untracked/unpublished, not as “zero pending.”
-- Detect normal worktrees and .git files; do not assume .git is a directory.
+- Resolve repository root and repository state using Git commands with an explicit working directory, `ProcessStartInfo.ArgumentList`, cancellation, and a finite timeout.
+- Use `git status --porcelain=v1 -z --untracked-files=all --no-renames`; parse NUL-delimited entries so spaces, Unicode, and newline characters do not split paths.
+- Report staged, unstaged, untracked, and conflicted changes separately. Uncommitted changes never count as commits ahead.
+- Resolve current branch, detached HEAD, selected project remote, upstream, and upstream availability explicitly. Resolve worktree roots through Git and support `.git` files.
+- Compare `HEAD` with the local upstream ref using `git rev-list --left-right --count`; report ahead, behind, diverged, or equal.
+- A branch without an upstream is reported as `noUpstream`, not as “zero pending.” A configured but absent local tracking ref is `trackingReferenceMissing`.
+- Status does not fetch or contact a remote. The local tracking ref may be stale; report freshness as unknown. Do not infer “offline” from a missing ref, because that requires a network attempt.
+- Bounded discovery is candidate-only, skips common generated directories, and does not follow directory reparse points. Project registration remains authoritative.
 - Before a push, re-read branch and HEAD and compare them to the request's expected SHA.
 - Never run git commit, commit --amend, reset --hard, clean, rebase, or force push as part of the initial product.
 
@@ -111,18 +112,21 @@ The concrete GitHub .NET library, API version, and auth strategy are intentional
 
 ## 9. CLI and menu contract
 
-### Implemented in Phase 1
+### Implemented in Phases 1–2
 
 - config init
 - project add, list, show, and remove
 - --help and an interactive menu
 - Human output for people and JSON output for project list/show, including structured JSON errors
+- `project status <id> [--json]` for local branch, HEAD, worktree, upstream, and local ahead/behind state
+- `project discover --root <path> [--max-depth 0-20] [--json]` for bounded candidate discovery
+- Optional `--remote <name>` project preference for status display
 
-Project registration validates IDs, existing absolute directories, duplicate paths, and configuration schema version. Removing an entry never deletes the project or exchange directory. When standard input is redirected, launching without a command returns a usage error without prompting.
+Project registration validates IDs, existing absolute directories, duplicate paths, and configuration schema version. Removing an entry never deletes the project or exchange directory. Status is read-only and never fetches. Discovery never registers candidates. When standard input is redirected, launching without a command returns a usage error without prompting.
 
 ### Planned in later phases
 
-- status and sync, with project selection and Markdown or JSON output
+- sync and Markdown state reports
 - tests run using a named profile
 - requests process and request status
 - GitHub pull request status, ensure, and checks
@@ -131,7 +135,7 @@ Project registration validates IDs, existing absolute directories, duplicate pat
 
 Interactive mode may ask configuration questions. Script mode must never wait for stdin. Provide JSON output for agents and automation, stable exit codes, cancellation, timeout, and a concise human-readable error on stderr.
 
-Implemented exit categories are 0 for success, 1 for an unexpected application failure, 2 for usage or configuration errors, and 130 for cancellation. Later phases add the remaining dependency, policy, stale-request, and test-profile categories. Freeze the complete mapping with CLI contract tests before public release.
+Implemented exit categories are 0 for success, 1 for an unexpected application failure, 2 for usage or configuration errors, 4 for Git dependency/repository failures, and 130 for cancellation. Later phases add the remaining policy, stale-request, and test-profile categories. Freeze the complete mapping with CLI contract tests before public release.
 ## 10. Agent exchange
 
 Requests are Markdown files with a strict JSON metadata comment and freeform Markdown context. The JSON block determines all machine behavior; the Markdown body does not grant capabilities. Validate schema version, registered project, action allowlist, branch, expected SHA, profile, size, and idempotency.

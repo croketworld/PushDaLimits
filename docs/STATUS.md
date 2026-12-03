@@ -1,15 +1,16 @@
 # Development status
 
 **Last updated:** 2026-12-03<br>
-**Current phase:** Phase 2 — Local Git state (next)<br>
+**Current phase:** Phase 3 — Agent exchange and Markdown state (next)<br>
 **Phase 0 status:** Complete<br>
 **Phase 1 status:** Complete — application foundation and project registry<br>
+**Phase 2 status:** Complete — local Git state and repository discovery<br>
 **Active branch:** dev (local)<br>
-**Next gate:** Phase 2 acceptance criteria in ROADMAP.md
+**Next gate:** Phase 3 acceptance criteria in ROADMAP.md
 
 ## Current product state
 
-PushDaLimits is a public MIT-licensed .NET 11 console application in early development. Phase 1 provides versioned local configuration, project path registration, an interactive menu, non-interactive CLI commands, and JSON output for project list/show. The application does not yet inspect Git, call GitHub, process agent requests, run configured test profiles, or expose MCP tools.
+PushDaLimits is a public MIT-licensed .NET 11 console application in early development. It provides versioned local configuration, project registration, interactive and scripted commands, and read-only Git inspection/discovery. It does not yet call GitHub, publish Markdown state, process agent requests, run configured test profiles, or expose MCP tools.
 
 ## Completed in Phase 0
 
@@ -31,24 +32,42 @@ PushDaLimits is a public MIT-licensed .NET 11 console application in early devel
 - Recorded the xUnit/VSTest choice in ADR-0009.
 - Kept all changes on local branch dev. This agent did not push; the owner controls publication.
 
+## Completed in Phase 2
+
+- Added a Git process adapter using argument lists, explicit working directories, UTF-8 output, terminal-prompt suppression, cancellation, and a 15-second timeout.
+- Added read-only repository snapshots with resolved root, branch or detached state, exact HEAD SHA, staged/unstaged/untracked/conflict paths, selected remote, upstream, and local ahead/behind counts.
+- Added explicit states for no upstream, missing tracking ref, unavailable, equal, ahead, behind, and diverged. Status never fetches; freshness of the remote is unknown.
+- Added bounded repository discovery, including `.git` file worktrees, excluding common generated directories, and avoiding directory reparse points. Results are candidates only and do not auto-register.
+- Added `project status`, `project discover`, optional `project add --remote`, JSON output, human output, and menu entries.
+- Added temporary-repository tests for branch/HEAD, dirty states, worktrees, moved registrations, unborn repositories, upstream states, ancestry counts, discovery bounds, parser behavior, CLI JSON, and Git timeouts.
+
 ## Verification
 
 - .NET SDK 11.0.100 is available in the development environment.
 - dotnet restore PushDaLimits.sln completed successfully.
-- Release build completed with 0 warnings and 0 errors.
-- Release test suite passed: 27 tests, 0 failures.
+- Phase 1 Release build completed with 0 warnings and 0 errors.
+- Phase 1 Release test suite passed: 27 tests, 0 failures.
 - Manual CLI smoke completed using a temporary PUSHDALIMITS_CONFIG_PATH: config init, project add, JSON list, show, remove, and list-empty all returned exit code 0. Repository and exchange directories remained intact after unregister.
 - Interactive menu and redirected-stdin behavior passed automated tests.
-- C# whitespace format check passed with dotnet format whitespace --folder --verify-no-changes. Documentation mirror hash check passed for all docs.
-- No Git process, GitHub API, agent exchange, or MCP operation is implemented in Phase 1.
+- Phase 1 C# whitespace format check passed with dotnet format whitespace --folder --verify-no-changes. Documentation mirror hash check passed for all docs.
+- Phase 2 Release build passed with 0 warnings and 0 errors.
+- Phase 2 Release test suite passed: 50 tests, 0 failures.
+- `dotnet format whitespace --folder --verify-no-changes` passed.
+- CLI smoke passed for `--help` and `project discover --root . --max-depth 0 --json`; it reported this checkout without changing configuration.
+- Repository docs and the requested external documentation mirror were synchronized and hash-checked.
+- No GitHub API, agent exchange, Markdown state report, or MCP operation is implemented yet.
 
 ## Phase 1 acceptance
 
-The user configuration can be initialized; project paths can be registered, listed, shown, and removed without altering project files; invalid input maps to a stable CLI error; the Visual Studio solution builds across project references; and all tests pass. No Git or GitHub operation runs in this phase.
+The user configuration can be initialized; project paths can be registered, listed, shown, and removed without altering project files; invalid input maps to a stable CLI error; the Visual Studio solution builds across project references; and all tests pass.
+
+## Phase 2 acceptance
+
+Local status reports the exact repository root and HEAD, distinguishes uncommitted changes from commit ancestry, handles detached/unborn/worktree states, and compares only with a local tracking ref. Discovery is bounded and does not change configuration. No Git mutation or fetch is performed by these operations.
 
 ## Immediate next task
 
-Start Phase 2 from ROADMAP.md. Add a Git process adapter that locates the repository root and reports local branch, HEAD SHA, staged/unstaged/untracked state, upstream availability, and ahead/behind commits. Write tests using temporary Git repositories and do not add push behavior yet.
+Start Phase 3 from ROADMAP.md. Define the versioned Markdown request/report contract, safely parse and validate requests, generate atomic concise state documents, and add idempotent request-processing lifecycle tests. Never execute arbitrary Markdown content.
 
 ## Working rules
 

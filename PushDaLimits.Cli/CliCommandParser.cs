@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace PushDaLimits.Cli;
 
 public sealed class CliCommandParser
@@ -41,6 +43,8 @@ public sealed class CliCommandParser
             "show" => ParseProjectShow(arguments),
             "add" => ParseProjectAdd(arguments),
             "remove" => ParseProjectRemove(arguments),
+            "status" => ParseProjectStatus(arguments),
+            "discover" => ParseProjectDiscover(arguments),
             _ => CliParseResult.Failure($"Unknown project command '{arguments[1]}'.")
         };
     }
@@ -97,7 +101,7 @@ public sealed class CliCommandParser
             }
         }
 
-        var allowedOptions = new HashSet<string>(["--id", "--name", "--repo", "--exchange-dir"], StringComparer.OrdinalIgnoreCase);
+        var allowedOptions = new HashSet<string>(["--id", "--name", "--repo", "--exchange-dir", "--remote"], StringComparer.OrdinalIgnoreCase);
         var unknown = values.Keys.FirstOrDefault(option => !allowedOptions.Contains(option));
         if (unknown is not null)
         {
@@ -119,7 +123,8 @@ public sealed class CliCommandParser
             Id: values["--id"],
             Name: values["--name"],
             RepositoryPath: values["--repo"],
-            ExchangeDirectory: values["--exchange-dir"]));
+            ExchangeDirectory: values["--exchange-dir"],
+            RemoteName: values.GetValueOrDefault("--remote")));
     }
 
     private static CliParseResult ParseProjectRemove(IReadOnlyList<string> arguments)
@@ -127,6 +132,88 @@ public sealed class CliCommandParser
         return arguments.Count == 3 && !string.IsNullOrWhiteSpace(arguments[2]) && !arguments[2].StartsWith("--", StringComparison.Ordinal)
             ? CliParseResult.Success(new CliCommand(CliCommandKind.ProjectRemove, Id: arguments[2]))
             : CliParseResult.Failure("Usage: project remove <id>");
+    }
+
+    private static CliParseResult ParseProjectStatus(IReadOnlyList<string> arguments)
+    {
+        if (arguments.Count is 3 or 4
+            && !string.IsNullOrWhiteSpace(arguments[2])
+            && !arguments[2].StartsWith("--", StringComparison.Ordinal))
+        {
+            if (arguments.Count == 3)
+            {
+                return CliParseResult.Success(new CliCommand(CliCommandKind.ProjectStatus, Id: arguments[2]));
+            }
+
+            if (Is(arguments[3], "--json"))
+            {
+                return CliParseResult.Success(new CliCommand(CliCommandKind.ProjectStatus, Id: arguments[2], Json: true));
+            }
+        }
+
+        return CliParseResult.Failure("Usage: project status <id> [--json]");
+    }
+
+    private static CliParseResult ParseProjectDiscover(IReadOnlyList<string> arguments)
+    {
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var json = false;
+        for (var index = 2; index < arguments.Count; index++)
+        {
+            var option = arguments[index];
+            if (Is(option, "--json"))
+            {
+                if (json)
+                {
+                    return CliParseResult.Failure("Option '--json' was supplied more than once.");
+                }
+
+                json = true;
+                continue;
+            }
+
+            if (!option.StartsWith("--", StringComparison.Ordinal))
+            {
+                return CliParseResult.Failure($"Expected an option name, found '{option}'.");
+            }
+
+            if (index + 1 >= arguments.Count || arguments[index + 1].StartsWith("--", StringComparison.Ordinal))
+            {
+                return CliParseResult.Failure($"Option '{option}' requires a value.");
+            }
+
+            if (!values.TryAdd(option, arguments[++index]))
+            {
+                return CliParseResult.Failure($"Option '{option}' was supplied more than once.");
+            }
+        }
+
+        var unknown = values.Keys.FirstOrDefault(option =>
+            !string.Equals(option, "--root", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(option, "--max-depth", StringComparison.OrdinalIgnoreCase));
+        if (unknown is not null)
+        {
+            return CliParseResult.Failure($"Unknown project discover option '{unknown}'.");
+        }
+
+        if (!values.TryGetValue("--root", out var root) || string.IsNullOrWhiteSpace(root))
+        {
+            return CliParseResult.Failure("Usage: project discover --root <path> [--max-depth <0-20>] [--json]");
+        }
+
+        var maxDepth = 3;
+        if (values.TryGetValue("--max-depth", out var depthValue)
+            && (!int.TryParse(depthValue, NumberStyles.None, CultureInfo.InvariantCulture, out maxDepth)
+                || maxDepth is < 0 or > 20))
+        {
+            return CliParseResult.Failure("Option '--max-depth' must be a whole number between 0 and 20.");
+        }
+
+        return CliParseResult.Success(new CliCommand(
+            CliCommandKind.ProjectDiscover,
+            RepositoryPath: root,
+            Json: json,
+            MaxDepth: maxDepth));
     }
 
     private static void Require(IDictionary<string, string> values, string option, ICollection<string> missing)

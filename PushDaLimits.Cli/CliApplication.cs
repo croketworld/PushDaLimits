@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PushDaLimits.Core.Configuration;
+using PushDaLimits.Core.Git;
 using PushDaLimits.Core.Projects;
 using PushDaLimits.Infrastructure.Configuration;
 
@@ -14,24 +15,35 @@ public sealed class CliApplication
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
+    static CliApplication()
+    {
+        JsonOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+    }
+
     private readonly ProjectRegistry _projectRegistry;
     private readonly TextReader _input;
     private readonly TextWriter _output;
     private readonly TextWriter _error;
     private readonly CliCommandParser _parser;
+    private readonly GitStatusService? _gitStatusService;
+    private readonly IRepositoryDiscovery? _repositoryDiscovery;
 
     public CliApplication(
         ProjectRegistry projectRegistry,
         TextReader input,
         TextWriter output,
         TextWriter error,
-        CliCommandParser? parser = null)
+        CliCommandParser? parser = null,
+        GitStatusService? gitStatusService = null,
+        IRepositoryDiscovery? repositoryDiscovery = null)
     {
         _projectRegistry = projectRegistry;
         _input = input;
         _output = output;
         _error = error;
         _parser = parser ?? new CliCommandParser();
+        _gitStatusService = gitStatusService;
+        _repositoryDiscovery = repositoryDiscovery;
     }
 
     public async Task<int> RunAsync(
@@ -96,6 +108,32 @@ public sealed class CliApplication
 
             return 2;
         }
+        catch (GitOperationException exception)
+        {
+            if (command.Json)
+            {
+                await WriteJsonErrorAsync($"git.{ToErrorToken(exception.Kind)}", exception.Message);
+            }
+            else
+            {
+                await _error.WriteLineAsync(exception.Message);
+            }
+
+            return 4;
+        }
+        catch (ArgumentException exception) when (command.Kind == CliCommandKind.ProjectDiscover)
+        {
+            if (command.Json)
+            {
+                await WriteJsonErrorAsync("project.discovery.invalid", exception.Message);
+            }
+            else
+            {
+                await _error.WriteLineAsync(exception.Message);
+            }
+
+            return 2;
+        }
         catch (OperationCanceledException)
         {
             if (command.Json)
@@ -144,6 +182,12 @@ public sealed class CliApplication
 
             case CliCommandKind.ProjectRemove:
                 return await RemoveProjectAsync(command.Id!, cancellationToken);
+
+            case CliCommandKind.ProjectStatus:
+                return await ShowStatusAsync(command.Id!, command.Json, cancellationToken);
+
+            case CliCommandKind.ProjectDiscover:
+                return await DiscoverRepositoriesAsync(command, cancellationToken);
 
             default:
                 await _error.WriteLineAsync("This command is not available in scripted mode.");
@@ -202,6 +246,7 @@ public sealed class CliApplication
         await _output.WriteLineAsync($"Name: {project.Name}");
         await _output.WriteLineAsync($"Repository: {project.RepositoryPath}");
         await _output.WriteLineAsync($"Agent exchange: {project.ExchangeDirectory}");
+        await _output.WriteLineAsync($"Selected remote: {project.RemoteName ?? "(automatic)"}");
         return 0;
     }
 
@@ -224,7 +269,10 @@ public sealed class CliApplication
             command.Id!,
             command.Name!,
             repositoryPath,
-            exchangeDirectory);
+            exchangeDirectory)
+        {
+            RemoteName = command.RemoteName
+        };
         await _projectRegistry.AddAsync(project, cancellationToken);
         await _output.WriteLineAsync($"Registered project '{project.Id}'.");
         return 0;
@@ -242,6 +290,87 @@ public sealed class CliApplication
         await _output.WriteLineAsync($"Unregistered project '{id}'. The repository and exchange files were left untouched.");
         return 0;
     }
+
+    private async Task<int> ShowStatusAsync(string id, bool json, CancellationToken cancellationToken)
+    {
+        var status = await (_gitStatusService
+            ?? throw new InvalidOperationException("Git inspection is not configured in the CLI host."))
+            .InspectAsync(id, cancellationToken);
+        if (status is null)
+        {
+            if (json)
+            {
+                await WriteJsonErrorAsync("project.not_found", $"Project '{id}' is not registered.");
+            }
+            else
+            {
+                await _error.WriteLineAsync($"Project '{id}' is not registered.");
+            }
+
+            return 2;
+        }
+
+        var project = status.Project;
+        var snapshot = status.Snapshot;
+        if (json)
+        {
+            await _output.WriteLineAsync(JsonSerializer.Serialize(snapshot, JsonOptions));
+            return 0;
+        }
+
+        await _output.WriteLineAsync($"Project: {project.Id} ({project.Name})");
+        await _output.WriteLineAsync($"Repository: {snapshot.RepositoryRoot}");
+        await _output.WriteLineAsync($"Branch: {(snapshot.IsDetachedHead ? "(detached HEAD)" : snapshot.Branch)}");
+        await _output.WriteLineAsync($"HEAD: {snapshot.HeadSha ?? "(no commits)"}");
+        await _output.WriteLineAsync(snapshot.IsDirty
+            ? $"Working tree: dirty (staged {snapshot.StagedCount}, unstaged {snapshot.UnstagedCount}, untracked {snapshot.UntrackedCount}, conflicts {snapshot.ConflictCount})"
+            : "Working tree: clean");
+        await _output.WriteLineAsync($"Remote: {snapshot.SelectedRemote ?? "(not selected)"}");
+        await _output.WriteLineAsync($"Upstream: {snapshot.Upstream ?? "(none)"} [{snapshot.UpstreamState}]");
+        if (snapshot.Ahead.HasValue && snapshot.Behind.HasValue)
+        {
+            await _output.WriteLineAsync($"Commits: ahead {snapshot.Ahead}, behind {snapshot.Behind}");
+        }
+
+        foreach (var change in snapshot.Changes)
+        {
+            await _output.WriteLineAsync($"  {change.IndexStatus}{change.WorktreeStatus} {change.Path}");
+        }
+
+        foreach (var warning in snapshot.Warnings)
+        {
+            await _output.WriteLineAsync($"Warning: {warning}");
+        }
+
+        return 0;
+    }
+
+    private async Task<int> DiscoverRepositoriesAsync(CliCommand command, CancellationToken cancellationToken)
+    {
+        var discovery = _repositoryDiscovery
+            ?? throw new InvalidOperationException("Repository discovery is not configured in the CLI host.");
+        var root = Path.GetFullPath(command.RepositoryPath!);
+        var repositories = await discovery.FindRepositoriesAsync(root, command.MaxDepth, cancellationToken);
+        if (command.Json)
+        {
+            await _output.WriteLineAsync(JsonSerializer.Serialize(repositories, JsonOptions));
+            return 0;
+        }
+
+        if (repositories.Count == 0)
+        {
+            await _output.WriteLineAsync($"No Git repositories found under '{root}' (maximum depth {command.MaxDepth}).");
+            return 0;
+        }
+
+        await _output.WriteLineAsync("PATH\tKIND\tDEPTH");
+        foreach (var repository in repositories)
+        {
+            await _output.WriteLineAsync($"{repository.Path}\t{(repository.IsWorktree ? "worktree" : "repository")}\t{repository.Depth}");
+        }
+
+        return 0;
+    }
     private async Task<int> RunMenuAsync(CancellationToken cancellationToken)
     {
         while (true)
@@ -252,6 +381,8 @@ public sealed class CliApplication
             await _output.WriteLineAsync("2. Add project");
             await _output.WriteLineAsync("3. Show project");
             await _output.WriteLineAsync("4. Remove project");
+            await _output.WriteLineAsync("5. Show Git status");
+            await _output.WriteLineAsync("6. Discover repositories");
             await _output.WriteLineAsync("0. Exit");
             await _output.WriteAsync("Select an option: ");
 
@@ -277,8 +408,14 @@ public sealed class CliApplication
                     case "4":
                         await RemoveProjectFromMenuAsync(cancellationToken);
                         break;
+                    case "5":
+                        await ShowProjectStatusFromMenuAsync(cancellationToken);
+                        break;
+                    case "6":
+                        await DiscoverRepositoriesFromMenuAsync(cancellationToken);
+                        break;
                     default:
-                        await _error.WriteLineAsync("Choose 0, 1, 2, 3, or 4.");
+                        await _error.WriteLineAsync("Choose a menu option from 0 to 6.");
                         break;
                 }
             }
@@ -287,6 +424,14 @@ public sealed class CliApplication
                 await WriteIssuesAsync(exception.Issues);
             }
             catch (ConfigurationStoreException exception)
+            {
+                await _error.WriteLineAsync(exception.Message);
+            }
+            catch (GitOperationException exception)
+            {
+                await _error.WriteLineAsync(exception.Message);
+            }
+            catch (ArgumentException exception)
             {
                 await _error.WriteLineAsync(exception.Message);
             }
@@ -346,6 +491,48 @@ public sealed class CliApplication
         await RemoveProjectAsync(id, cancellationToken);
     }
 
+    private async Task ShowProjectStatusFromMenuAsync(CancellationToken cancellationToken)
+    {
+        await _output.WriteAsync("Project ID: ");
+        var id = await _input.ReadLineAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return;
+        }
+
+        await ShowStatusAsync(id, json: false, cancellationToken);
+    }
+
+    private async Task DiscoverRepositoriesFromMenuAsync(CancellationToken cancellationToken)
+    {
+        await _output.WriteAsync("Search root: ");
+        var root = await _input.ReadLineAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+
+        await _output.WriteAsync("Maximum depth (0-20, default 3): ");
+        var depthValue = await _input.ReadLineAsync(cancellationToken);
+        var depth = 3;
+        if (!string.IsNullOrWhiteSpace(depthValue)
+            && !int.TryParse(depthValue, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out depth))
+        {
+            await _error.WriteLineAsync("Maximum depth must be a whole number between 0 and 20.");
+            return;
+        }
+
+        if (depth is < 0 or > 20)
+        {
+            await _error.WriteLineAsync("Maximum depth must be a whole number between 0 and 20.");
+            return;
+        }
+
+        await DiscoverRepositoriesAsync(
+            new CliCommand(CliCommandKind.ProjectDiscover, RepositoryPath: root, MaxDepth: depth),
+            cancellationToken);
+    }
+
     private async Task WriteJsonErrorAsync(
         string code,
         string message,
@@ -378,12 +565,27 @@ public sealed class CliApplication
           PushDaLimits [--help]
           PushDaLimits menu
           PushDaLimits config init
-          PushDaLimits project add --id <id> --name <name> --repo <path> --exchange-dir <path>
+          PushDaLimits project add --id <id> --name <name> --repo <path> --exchange-dir <path> [--remote <name>]
+          PushDaLimits project status <id> [--json]
+          PushDaLimits project discover --root <path> [--max-depth <0-20>] [--json]
           PushDaLimits project list [--json]
           PushDaLimits project show <id> [--json]
           PushDaLimits project remove <id>
 
-        Project registration stores paths only. It does not modify repository or exchange files.
-        Git and GitHub operations will be added in later roadmap phases.
+        Git status is read-only and compares with local tracking refs without fetching.
+        Project discovery is bounded and never registers repositories automatically.
         """;
+
+    private static string ToErrorToken(GitFailureKind kind)
+    {
+        return kind switch
+        {
+            GitFailureKind.GitNotInstalled => "not_installed",
+            GitFailureKind.RepositoryMissing => "repository_missing",
+            GitFailureKind.NotRepository => "not_repository",
+            GitFailureKind.CommandFailed => "command_failed",
+            GitFailureKind.Timeout => "timeout",
+            _ => "failure"
+        };
+    }
 }

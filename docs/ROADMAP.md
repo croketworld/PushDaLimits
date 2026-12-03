@@ -2,7 +2,7 @@
 
 **Roadmap owner:** CroketWorld<br>
 **Updated:** 2026-12-03<br>
-**Current phase:** Phase 2 — Local Git state<br>
+**Current phase:** Phase 3 — Agent exchange and Markdown state<br>
 **Publication:** Local commits only during this work; the owner will push to origin.
 
 ## How to use this roadmap
@@ -17,7 +17,7 @@ Each code phase follows the red / green / refactor cycle in [TDD.md](TDD.md). Do
 |---|---|---|---|
 | 0 | Charter and repository bootstrap | Public-ready skeleton, documentation, MIT license, Visual Studio solution, local origin configured | Complete |
 | 1 | Application foundation | Core, project registry, CLI/menu shell, validated config | Complete |
-| 2 | Local Git state | Reliable repo, branch, dirty, upstream, and ahead/behind snapshots | Planned |
+| 2 | Local Git state | Reliable repo, branch, dirty, upstream, and ahead/behind snapshots | Complete |
 | 3 | Agent exchange and Markdown state | Versioned inbox, reports, validation, idempotent processing | Planned |
 | 4 | Test profiles and result history | Safe configured tests tied to exact commit SHA | Planned |
 | 5 | GitHub read-only | PR, review, and checks snapshots with auth/rate-limit handling | Planned |
@@ -105,14 +105,14 @@ Provide an accurate local repository snapshot and reliable detection of committe
 
 - Resolve repository roots, including .git file/worktree cases.
 - Read branch, detached state, HEAD SHA, staged/unstaged/untracked state, selected remote, upstream, and ahead/behind.
-- Distinguish no upstream, missing remote tracking ref, offline/fetch-required, equal, ahead, behind, and diverged.
-- Add explicit bounded project discovery under configured roots; registration remains authoritative.
+- Distinguish no upstream, missing local tracking ref, unavailable comparison, equal, ahead, behind, and diverged. Report remote freshness as unknown because status never contacts the network.
+- Add explicit bounded project discovery; registration remains authoritative.
 - Do not fetch or mutate automatically in a status query.
 
 ### TDD and verification
 
-- Temporary working and bare repositories with commit graphs for clean, dirty, staged, untracked, ahead, behind, diverged, detached, no-upstream, renamed-branch, and worktree cases.
-- Test unusual file paths, spaces, non-ASCII, and filenames requiring NUL-safe parsing.
+- Temporary repositories and local commit graphs for clean, dirty, staged, unstaged, untracked, ahead, behind, diverged, detached, no-upstream, missing tracking ref, renamed-branch, unborn, and worktree cases.
+- Test unusual paths, spaces, non-ASCII, and NUL-delimited porcelain parsing.
 - Test non-Git directories and deleted/moved registrations.
 - Confirm Git calls use argument lists and timeouts.
 
@@ -120,9 +120,11 @@ Provide an accurate local repository snapshot and reliable detection of committe
 
 A status report accurately describes local facts and indicates when remote ancestry cannot be determined. The report identifies the exact HEAD SHA and never conflates uncommitted changes with pending commits.
 
+Status compares only with the locally cached upstream ref and performs no fetch. A missing ref is reported as missing; the app does not label the machine offline without a network attempt. Discovery is bounded, skips excluded directories and reparse points, and never auto-registers results.
+
 ### Documentation and commit
 
-Update ARCHITECTURE, TDD Git behavior, README planned capabilities, examples, STATUS, and INDEX. Commit locally: feat: inspect local git state.
+Update ARCHITECTURE, TDD Git behavior, configuration, README current capabilities and examples, STATUS, and INDEX. Keep both documentation copies synchronized. Commit locally: feat: inspect local git state.
 
 ## Phase 3 — Agent exchange and Markdown state
 

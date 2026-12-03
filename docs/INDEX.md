@@ -5,18 +5,19 @@
 **Project:** PushDaLimits<br>
 **Purpose:** Local Git/GitHub workflow coordination for AI coding agents<br>
 **License:** MIT<br>
-**Status:** Phase 1 complete; Phase 2 — Local Git state is next<br>
+**Status:** Phase 2 complete; Phase 3 — Agent exchange and Markdown state is next<br>
 **Last reviewed:** 2026-12-03
 
 ## Current state at a glance
 
 - The Visual Studio solution contains the CLI, Core, Infrastructure, and xUnit test projects, all targeting .NET 11.
 - Phase 1 implements user-level versioned JSON configuration and project registration: init, add, list, show, and remove.
-- The interactive menu and scripted CLI use the same project registry and configuration validator.
-- No Git inspection, GitHub integration, agent request processing, MCP server, or Agent Skills installer exists yet.
-- Phase 0 and Phase 1 have local commits on dev. This agent creates local commits only and does not push.
+- Phase 2 adds local Git status snapshots, ahead/behind comparison against cached tracking refs, and bounded repository discovery.
+- The interactive menu and scripted CLI use the same registry, with human or JSON status/discovery output.
+- Git status does not fetch. GitHub integration, agent request processing, MCP server, and Agent Skills installer are still planned.
+- Phase 0, Phase 1, and Phase 2 are committed locally on dev. This agent creates local commits only and does not push.
 
-Current functionality is limited to configuration and project paths. Do not describe later roadmap capabilities as available.
+Current functionality includes project configuration and read-only local Git inspection. Do not describe later roadmap capabilities as available.
 
 ## Handoff instructions for any contributor or agent
 
@@ -65,6 +66,7 @@ At repository root:
 - PushDaLimits.Core contains models, validation, and application services.
 - PushDaLimits.Infrastructure contains local configuration storage and platform paths.
 - PushDaLimits.UnitTests contains xUnit v3/VSTest unit and CLI contract tests.
+- `project status <id> [--json]` reports local Git state; `project discover` lists bounded repository candidates without registering them.
 
 ## Project principles
 

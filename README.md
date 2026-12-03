@@ -9,7 +9,7 @@
   <a href="https://dotnet.microsoft.com/"><img alt=".NET 11" src="https://img.shields.io/badge/.NET-11.0-512BD4"></a>
 </p>
 
-> **Early development:** Phase 1 is complete. PushDaLimits can initialize local configuration and register, list, show, and unregister project paths. Git and GitHub operations are the next planned capabilities.
+> **Early development:** Phase 2 is complete. PushDaLimits can inspect registered local Git repositories and discover repository candidates. Agent Markdown exchange and GitHub integration are planned next.
 
 ## What is PushDaLimits?
 
@@ -23,13 +23,16 @@ Agents will create commits in the local repository. PushDaLimits will detect tho
 - Register, list, show, and unregister local project directories and their agent-exchange directories.
 - Use the same project registry from an interactive console menu or non-interactive CLI commands.
 - Validate project IDs, directory paths, duplicate registrations, and configuration versions.
-- Request JSON output for project list and show commands, including structured errors.
+- Request JSON output and structured errors for project list, show, status, and discovery commands.
+- Inspect branch, exact HEAD SHA, staged/unstaged/untracked changes, upstream, and ahead/behind commits with `project status`.
+- Discover Git repositories and linked worktrees under a bounded directory depth without registering them automatically.
+- Select a preferred project remote with `--remote` when registering a project.
 
 Unregistering a project removes only its registration. It leaves repository and exchange files untouched.
+Status is read-only and compares against the last locally cached upstream ref. It never fetches, so the remote's current freshness is unknown. A missing tracking ref is reported explicitly.
 
 ## Planned capabilities
 
-- Report working-tree changes and commits that are ahead of the configured upstream.
 - Publish compact Markdown state and test results for agents to read.
 - Process versioned, validated requests written by agents in Markdown.
 - Run project-owned test profiles and associate every result with the exact commit SHA.
@@ -44,7 +47,7 @@ For the phase gates and the exact implementation status, start with the [project
 
 - .NET 11 SDK.
 - Visual Studio with .NET 11 support, or any editor with the .NET CLI.
-- Git is required for the planned repository-inspection features; Phase 1 project registration does not invoke Git.
+- Git must be installed and available on `PATH` for repository status and discovery. Configuration and project registration do not invoke Git.
 
 ## Build and test
 
@@ -68,10 +71,13 @@ dotnet run --project PushDaLimits.Cli -- config init
 dotnet run --project PushDaLimits.Cli -- project add --id my-app --name "My App" --repo "C:/src/my-app" --exchange-dir "C:/agent-exchange/my-app"
 dotnet run --project PushDaLimits.Cli -- project list --json
 dotnet run --project PushDaLimits.Cli -- project show my-app
+dotnet run --project PushDaLimits.Cli -- project status my-app
+dotnet run --project PushDaLimits.Cli -- project status my-app --json
+dotnet run --project PushDaLimits.Cli -- project discover --root "C:/src" --max-depth 3 --json
 dotnet run --project PushDaLimits.Cli -- project remove my-app
 ~~~
 
-Both directories must already exist. Phase 1 validates their paths but does not inspect Git metadata. The exchange directory may be inside the repository if you choose; later generated reports could then appear in Git status.
+Both directories must already exist. Status inspects the registered directory and resolves the actual repository root, including linked worktrees. Discovery reports candidates only; register a chosen repository explicitly with `project add`. The exchange directory may be inside the repository if you choose; later generated reports could then appear in Git status.
 
 On Windows the default configuration file is under <code>%LOCALAPPDATA%/PushDaLimits/config.json</code>. On other platforms PushDaLimits uses <code>$XDG_CONFIG_HOME/pushdalimits/config.json</code>, or <code>~/.config/pushdalimits/config.json</code> when XDG_CONFIG_HOME is unset. Set <code>PUSHDALIMITS_CONFIG_PATH</code> to use a different file, such as a temporary config in a script or test.
 
@@ -83,7 +89,7 @@ Run <code>dotnet run --project PushDaLimits.Cli</code> in a terminal to open the
 PushDaLimits.sln
 PushDaLimits.Cli/            Console menu, command parser, output, and exit codes
 PushDaLimits.Core/           Project registration, configuration model, validation, and use cases
-PushDaLimits.Infrastructure/ Atomic JSON configuration storage and platform paths
+PushDaLimits.Infrastructure/ Atomic JSON configuration, platform paths, and Git process adapters
 PushDaLimits.UnitTests/      xUnit v3 unit and CLI contract tests
 docs/                        Design, current state, agent contract, and roadmap
 ~~~

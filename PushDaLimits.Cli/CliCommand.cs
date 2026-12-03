@@ -6,4 +6,6 @@ public sealed record CliCommand(
     string? Name = null,
     string? RepositoryPath = null,
     string? ExchangeDirectory = null,
-    bool Json = false);
+    bool Json = false,
+    string? RemoteName = null,
+    int MaxDepth = 3);
