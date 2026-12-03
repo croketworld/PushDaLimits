@@ -12,7 +12,7 @@ Before changing code, read docs/INDEX.md, docs/STATUS.md, the active phase in do
 - PushDaLimits never creates, amends, or rewrites Git commits.
 - Remote writes must use the shared application policy and the expected commit SHA.
 - Do not store or expose tokens, environment dumps, or private repository data in docs, reports, logs, or MCP output.
-- Keep the user's local documentation workspace synchronized with the repository docs/ copy.
+- In this checkout, find the external documentation workspace with git config --local --get pdl.docsPath when configured; keep its Markdown files synchronized with docs/. In a fresh clone without that setting, docs/ is the complete source.
 - After each phase, update affected design docs, docs/STATUS.md, and docs/INDEX.md. Commit code changes locally at the phase boundary.
 - Never push this repository to origin. The owner will publish it.
 

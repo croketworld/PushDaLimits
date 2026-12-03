@@ -25,7 +25,7 @@ For Visual Studio debugging, set PushDaLimits.Cli as the startup project.
 - Keep Core independent of CLI, Git process, GitHub SDK, and MCP transport details.
 - Use typed arguments and structured results. Never build shell commands from agent-provided content.
 - Add an ADR when changing an accepted architecture decision.
-- Update the requested local documentation workspace and synchronize its public mirror under docs/.
+- In the original checkout, find the local documentation workspace with git config --local --get pdl.docsPath and synchronize changed Markdown into docs/. In a fresh clone without that setting, edit docs/ directly.
 - Keep README claims aligned with functionality that actually exists.
 
 ## Phase completion

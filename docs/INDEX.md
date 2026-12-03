@@ -71,6 +71,10 @@ At repository root:
 - **Portable integration:** MCP tools and Agent Skills remain complementary and vendor-neutral where possible.
 - **Public and understandable:** all project docs needed by a fresh contributor are tracked in the repository.
 
+## Local documentation mirror
+
+On the original working copy, the external documentation directory is stored in the repository-local Git setting pdl.docsPath. Retrieve it with git config --local --get pdl.docsPath. A fresh clone does not need this setting because the complete public documentation lives under docs/. Do not add machine-specific absolute paths to tracked project files.
+
 ## Phase closure checklist
 
 Before marking a phase complete:
