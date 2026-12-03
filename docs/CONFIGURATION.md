@@ -1,0 +1,80 @@
+# Local configuration contract
+
+**Schema version:** 1<br>
+**Status:** Implemented in Phase 1
+
+PushDaLimits stores project registrations in one user-level JSON file. Configuration contains paths and non-secret project preferences only. It never stores GitHub tokens or other credentials.
+
+## File location
+
+The default path is:
+
+- Windows: LocalAppData/PushDaLimits/config.json
+- Linux/macOS: XDG_CONFIG_HOME/pushdalimits/config.json when XDG_CONFIG_HOME is set
+- Linux/macOS fallback: ~/.config/pushdalimits/config.json
+
+Set PUSHDALIMITS_CONFIG_PATH to select a different configuration file. A relative override is resolved from the current working directory.
+
+## Version 1 shape
+
+A newly initialized file contains:
+
+~~~json
+{
+  "schemaVersion": 1,
+  "projects": []
+}
+~~~
+
+After registering a project, the document contains an entry like:
+
+~~~json
+{
+  "schemaVersion": 1,
+  "projects": [
+    {
+      "id": "my-app",
+      "name": "My App",
+      "repositoryPath": "C:/src/my-app",
+      "exchangeDirectory": "C:/agent-exchange/my-app",
+      "remoteName": null,
+      "defaultBranch": null
+    }
+  ]
+}
+~~~
+
+Property names use camel case. The schema version is required. Unknown properties are rejected so a misspelled field does not silently change behavior.
+
+## Validation rules
+
+- IDs must be 1–63 characters, start with a lowercase ASCII letter or digit, and contain only lowercase letters, digits, or hyphens.
+- Display names cannot be empty.
+- Repository and exchange paths must be absolute paths to existing directories.
+- A filesystem root cannot be an exchange directory, and the repository root itself cannot be its exchange directory.
+- The same repository or exchange path cannot be registered twice. Path comparison follows the host operating system's case rules.
+- The exchange directory may be inside the repository if the owner chooses. Generated files there can show up in Git status.
+- The configuration must use a supported schema version. The app does not silently upgrade an unknown version.
+
+The application checks that registered paths exist. Phase 1 does not inspect Git metadata or change the contents of either directory; repository detection is part of Phase 2.
+
+## CLI operations
+
+~~~powershell
+dotnet run --project PushDaLimits.Cli -- config init
+dotnet run --project PushDaLimits.Cli -- project add --id my-app --name "My App" --repo "C:/src/my-app" --exchange-dir "C:/agent-exchange/my-app"
+dotnet run --project PushDaLimits.Cli -- project list
+dotnet run --project PushDaLimits.Cli -- project list --json
+dotnet run --project PushDaLimits.Cli -- project show my-app --json
+dotnet run --project PushDaLimits.Cli -- project remove my-app
+~~~
+
+The interactive menu calls the same ProjectRegistry service as these commands. Scripted commands do not prompt for stdin. Unregistering a project removes only its JSON entry; it does not delete repository or exchange files.
+
+## Persistence behavior
+
+Configuration writes use a temporary file in the same directory and then replace the target file. A process-local gate prevents concurrent mutations through one ProjectRegistry instance. Cross-process locking is reserved for the automation phase.
+
+For list/show commands with --json, failures are written to stdout as JSON with error.code, error.message, and an issues array when validation failed. Usage/configuration failures return exit code 2; unexpected failures return 1.
+
+The stable validation issue codes and CLI error categories are defined by the Core implementation and exercised by unit tests. Error messages include the field and the action needed to correct common invalid input.

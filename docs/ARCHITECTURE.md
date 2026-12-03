@@ -17,10 +17,10 @@ The intended layout is:
 | PushDaLimits.Core | Use cases, domain models, validation, policy decisions, and interfaces. |
 | PushDaLimits.Infrastructure | Git process adapter, GitHub API adapter, configuration, file exchange, test runner, and operation history. |
 | PushDaLimits.Mcp | Future MCP transport adapter over Core; added after the CLI application is operational. |
-| tests/PushDaLimits.Core.Tests | Fast unit tests for policies, validation, state projections, and use cases. |
+| PushDaLimits.UnitTests | xUnit v3/VSTest unit and CLI contract tests. |
 | tests/PushDaLimits.IntegrationTests | Temporary repositories, local process behavior, and mocked HTTP/API boundaries. |
 
-Only the CLI project exists in the bootstrap commit. Projects are introduced as their responsibilities become active, rather than as empty placeholders.
+The current solution includes CLI, Core, Infrastructure, and UnitTests projects. Later projects are introduced as their responsibilities become active, rather than as empty placeholders.
 
 ## Dependency direction
 

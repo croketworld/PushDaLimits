@@ -2,7 +2,7 @@
 
 **Roadmap owner:** CroketWorld<br>
 **Updated:** 2026-12-03<br>
-**Current phase:** Phase 1 — Application foundation<br>
+**Current phase:** Phase 2 — Local Git state<br>
 **Publication:** Local commits only during this work; the owner will push to origin.
 
 ## How to use this roadmap
@@ -16,7 +16,7 @@ Each code phase follows the red / green / refactor cycle in [TDD.md](TDD.md). Do
 | Phase | Name | Gate | Status |
 |---|---|---|---|
 | 0 | Charter and repository bootstrap | Public-ready skeleton, documentation, MIT license, Visual Studio solution, local origin configured | Complete |
-| 1 | Application foundation | Core, project registry, CLI/menu shell, validated config | In progress |
+| 1 | Application foundation | Core, project registry, CLI/menu shell, validated config | Complete |
 | 2 | Local Git state | Reliable repo, branch, dirty, upstream, and ahead/behind snapshots | Planned |
 | 3 | Agent exchange and Markdown state | Versioned inbox, reports, validation, idempotent processing | Planned |
 | 4 | Test profiles and result history | Safe configured tests tied to exact commit SHA | Planned |
@@ -66,36 +66,35 @@ All phase 0 documents and both copies of docs/STATUS.md. Add later decisions as 
 
 ### Objective
 
-Build a maintainable .NET application core, project registry, configuration validation, and an interactive/non-interactive CLI shell.
+Build the maintainable .NET core, validated user configuration, project registry, and interactive/non-interactive CLI shell.
 
 ### Scope
 
-- Add Core and test projects.
-- Define project registration, operation result, configuration contracts, and service composition.
-- Implement CLI command parsing, help, JSON/human output boundary, exit-code mapping, and menu navigation.
-- Load/save versioned user configuration; validate duplicate IDs, missing paths, invalid exchange roots, and unsupported config versions.
-- Add project add/list/show/remove flows. Removal must not delete project files.
-- Keep secrets out of configuration.
+- Add Core, Infrastructure, and xUnit unit-test projects to the Visual Studio solution.
+- Define project registration, versioned configuration contracts, structured validation issues, and service composition.
+- Implement CLI parsing, help, human/JSON output, stable initial exit codes, and menu navigation.
+- Load and save versioned user configuration. Validate duplicate IDs, missing or relative paths, duplicate paths, invalid exchange roots, and unsupported schema versions.
+- Add project add/list/show/remove flows. Removal must not delete project or exchange files and must allow recovery from a moved/removed project path.
+- Keep secrets out of configuration and keep Git/GitHub operations out of this phase.
 
 ### TDD and verification
 
-- Tests first for config roundtrip, invalid configuration, duplicate project IDs, command parsing, JSON output, and exit codes.
-- Verify a non-interactive command never prompts for stdin.
-- Verify menu and CLI call the same application service.
-- Build and tests run on Windows; cross-platform CI setup can start here.
+- Tests first for config roundtrip, missing/invalid configuration, duplicate project IDs, path rules, command parsing, JSON output, exit codes, and removal safety.
+- Verify non-interactive commands never prompt for stdin.
+- Verify the menu and CLI use the same ProjectRegistry service.
+- Build and run the test suite on Windows; cross-platform CI setup can start here.
 
 ### Acceptance gate
 
-- A clean user config can be initialized.
-- Projects can be registered and listed without touching repository contents.
-- Invalid config returns a stable error and actionable message.
-- Visual Studio can debug the CLI with Core breakpoints.
-- No Git or GitHub mutation exists yet.
+- A clean user config can be initialized with config init.
+- Projects can be registered, listed, shown, and unregistered without changing repository contents.
+- Invalid config returns a stable error and an actionable message.
+- The standard Visual Studio solution builds with Core references available to the CLI for debugging.
+- The CLI and menu can be used without Git or GitHub operations.
 
 ### Documentation and commit
 
-Update TDD solution layout/CLI contract, README Quick start, STATUS, INDEX, and any ADR for config format or CLI library. Commit locally: feat: add application foundation.
-
+Update the public README, reusable README template, TDD, architecture, configuration contract, STATUS, and INDEX. Keep both requested documentation copies synchronized. Commit locally: feat: add project registration and configuration CLI.
 ## Phase 2 — Local Git state
 
 ### Objective

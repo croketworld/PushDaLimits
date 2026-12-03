@@ -5,19 +5,18 @@
 **Project:** PushDaLimits<br>
 **Purpose:** Local Git/GitHub workflow coordination for AI coding agents<br>
 **License:** MIT<br>
-**Status:** Phase 1 — Application foundation in progress<br>
+**Status:** Phase 1 complete; Phase 2 — Local Git state is next<br>
 **Last reviewed:** 2026-12-03
 
 ## Current state at a glance
 
-- A Visual Studio solution and .NET 11 console shell exist.
-- The CLI still prints a bootstrap notice; an xUnit v3 test project is now part of the solution.
-- No Git inspection, GitHub integration, agent request processing, MCP server, or skills installer exists yet. The xUnit runner is wired, but product behavior tests are being added with the Phase 1 core.
-- Phase 0 has been committed locally. The initial commit is visible in the local Git log.
-- Development continues on the local dev branch. This agent creates local commits only and does not push.
-- Phase 1 is active. The next implementation step is the Core configuration and project-registration model with validation tests.
+- The Visual Studio solution contains the CLI, Core, Infrastructure, and xUnit test projects, all targeting .NET 11.
+- Phase 1 implements user-level versioned JSON configuration and project registration: init, add, list, show, and remove.
+- The interactive menu and scripted CLI use the same project registry and configuration validator.
+- No Git inspection, GitHub integration, agent request processing, MCP server, or Agent Skills installer exists yet.
+- Phase 0 and Phase 1 have local commits on dev. This agent creates local commits only and does not push.
 
-Treat the current code as a scaffold. Do not describe planned behavior as available functionality.
+Current functionality is limited to configuration and project paths. Do not describe later roadmap capabilities as available.
 
 ## Handoff instructions for any contributor or agent
 
@@ -39,19 +38,21 @@ Treat the current code as a scaffold. Do not describe planned behavior as availa
 | 3 | ROADMAP.md | Phase boundaries, dependencies, acceptance gates, and expected commits. |
 | 4 | TDD.md | Technical structure, behavior contracts, security, and test-first rules. |
 | 5 | ARCHITECTURE.md | System components and dependency boundaries. |
-| 6 | AGENT_EXCHANGE.md | Request/report contract for agents and the app. |
-| 7 | DECISIONS.md | Decisions that should not be silently reversed. |
-| 8 | PROJECT_BRIEF.md | Product goals, scope, non-goals, and success measures. |
+| 6 | CONFIGURATION.md | Version 1 user configuration shape and CLI operations. |
+| 7 | AGENT_EXCHANGE.md | Future Markdown request/report contract and safety rules. |
+| 8 | DECISIONS.md | Decisions that should not be silently reversed. |
+| 9 | PROJECT_BRIEF.md | Product goals, scope, non-goals, and success measures. |
 
 ## Documentation map
 
-- [README template](README_TEMPLATE.md) — reusable public README structure adapted for CroketWorld tools.
+- [Public README template](README_TEMPLATE.md) — reusable public README structure adapted for CroketWorld tools.
 - [Project brief](PROJECT_BRIEF.md) — audience, goals, constraints, and product scope.
 - [Technical Design Document and TDD strategy](TDD.md) — architecture, contracts, test plan, and MCP/skills integration rules.
 - [Development roadmap](ROADMAP.md) — twelve detailed phases and acceptance gates.
 - [Current development status](STATUS.md) — live project handoff state.
 - [Architecture overview](ARCHITECTURE.md) — components, data, failures, and trust boundaries.
-- [Agent exchange contract](AGENT_EXCHANGE.md) — Markdown request lifecycle and safety rules.
+- [Configuration contract](CONFIGURATION.md) — implemented JSON schema, path validation, and CLI examples.
+- [Agent exchange contract](AGENT_EXCHANGE.md) — future Markdown request lifecycle and safety rules.
 - [Architecture decisions](DECISIONS.md) — accepted choices and consequences.
 
 At repository root:
@@ -60,8 +61,10 @@ At repository root:
 - AGENTS.md gives coding agents the required project workflow.
 - CONTRIBUTING.md explains local development and phase completion.
 - PushDaLimits.sln is the Visual Studio solution.
-- PushDaLimits.Cli is the current console scaffold.
-- PushDaLimits.UnitTests contains the xUnit v3/VSTest test project.
+- PushDaLimits.Cli is the console host and menu.
+- PushDaLimits.Core contains models, validation, and application services.
+- PushDaLimits.Infrastructure contains local configuration storage and platform paths.
+- PushDaLimits.UnitTests contains xUnit v3/VSTest unit and CLI contract tests.
 
 ## Project principles
 

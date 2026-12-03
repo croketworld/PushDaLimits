@@ -111,21 +111,27 @@ The concrete GitHub .NET library, API version, and auth strategy are intentional
 
 ## 9. CLI and menu contract
 
-Planned commands (names may be refined before the first implementation):
+### Implemented in Phase 1
 
+- config init
 - project add, list, show, and remove
+- --help and an interactive menu
+- Human output for people and JSON output for project list/show, including structured JSON errors
+
+Project registration validates IDs, existing absolute directories, duplicate paths, and configuration schema version. Removing an entry never deletes the project or exchange directory. When standard input is redirected, launching without a command returns a usage error without prompting.
+
+### Planned in later phases
+
 - status and sync, with project selection and Markdown or JSON output
 - tests run using a named profile
 - requests process and request status
 - GitHub pull request status, ensure, and checks
 - watch for new exchange requests
-- menu
 - MCP serve, added only in the MCP phase
 
 Interactive mode may ask configuration questions. Script mode must never wait for stdin. Provide JSON output for agents and automation, stable exit codes, cancellation, timeout, and a concise human-readable error on stderr.
 
-Proposed exit categories: 0 success; 1 unexpected application failure; 2 usage or configuration error; 3 stale request or policy denial; 4 dependency/network/authentication failure; 5 configured test profile failed. Freeze the mapping with CLI contract tests before public release.
-
+Implemented exit categories are 0 for success, 1 for an unexpected application failure, 2 for usage or configuration errors, and 130 for cancellation. Later phases add the remaining dependency, policy, stale-request, and test-profile categories. Freeze the complete mapping with CLI contract tests before public release.
 ## 10. Agent exchange
 
 Requests are Markdown files with a strict JSON metadata comment and freeform Markdown context. The JSON block determines all machine behavior; the Markdown body does not grant capabilities. Validate schema version, registered project, action allowlist, branch, expected SHA, profile, size, and idempotency.

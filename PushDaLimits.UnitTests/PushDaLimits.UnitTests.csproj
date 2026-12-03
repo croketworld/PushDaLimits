@@ -20,4 +20,9 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PushDaLimits.Core\PushDaLimits.Core.csproj" />
+    <ProjectReference Include="..\PushDaLimits.Infrastructure\PushDaLimits.Infrastructure.csproj" />
+    <ProjectReference Include="..\PushDaLimits.Cli\PushDaLimits.Cli.csproj" />
+  </ItemGroup>
 </Project>

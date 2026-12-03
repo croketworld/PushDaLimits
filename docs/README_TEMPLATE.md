@@ -54,4 +54,3 @@ State the license and link to the license file. Credit external projects only wh
 - Every link points to a tracked file or a stable external source.
 - No local paths, private credentials, or personal environment details appear.
 - Code samples are short, safe to copy, and tested where applicable.
-

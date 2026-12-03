@@ -9,7 +9,7 @@
   <a href="https://dotnet.microsoft.com/"><img alt=".NET 11" src="https://img.shields.io/badge/.NET-11.0-512BD4"></a>
 </p>
 
-> **Early development:** PushDaLimits is in Phase 1. This build contains the console scaffold and xUnit test project; project registration and configuration are the next implementation steps. Git and GitHub workflows are planned.
+> **Early development:** Phase 1 is complete. PushDaLimits can initialize local configuration and register, list, show, and unregister project paths. Git and GitHub operations are the next planned capabilities.
 
 ## What is PushDaLimits?
 
@@ -17,29 +17,36 @@ PushDaLimits is a local-first .NET console application for coordinating Git and 
 
 Agents will create commits in the local repository. PushDaLimits will detect those commits and coordinate approved follow-up operations; it will not create or rewrite commits.
 
-## Key features
+## Available today
 
-The roadmap includes:
+- Initialize a versioned JSON configuration in the current user's configuration directory.
+- Register, list, show, and unregister local project directories and their agent-exchange directories.
+- Use the same project registry from an interactive console menu or non-interactive CLI commands.
+- Validate project IDs, directory paths, duplicate registrations, and configuration versions.
+- Request JSON output for project list and show commands, including structured errors.
 
-- Register local projects and their agent-exchange directories.
+Unregistering a project removes only its registration. It leaves repository and exchange files untouched.
+
+## Planned capabilities
+
 - Report working-tree changes and commits that are ahead of the configured upstream.
 - Publish compact Markdown state and test results for agents to read.
 - Process versioned, validated requests written by agents in Markdown.
 - Run project-owned test profiles and associate every result with the exact commit SHA.
 - Read pull request, review, and CI status from GitHub.
 - Push existing commits and manage pull requests when project policy allows.
-- Provide the same operations through an interactive menu, non-interactive CLI, and a local MCP server.
+- Provide the same operations through a local MCP server after the core CLI and menu are operational.
 - Distribute portable Agent Skills with setup support for compatible agent clients.
 
-These capabilities will be marked as implemented here as they land. For the live phase and acceptance gates, start with the [project index](docs/INDEX.md) and [roadmap](docs/ROADMAP.md).
+For the phase gates and the exact implementation status, start with the [project index](docs/INDEX.md) and [roadmap](docs/ROADMAP.md).
 
 ## Prerequisites
 
 - .NET 11 SDK.
 - Visual Studio with .NET 11 support, or any editor with the .NET CLI.
-- Git for the planned repository operations.
+- Git is required for the planned repository-inspection features; Phase 1 project registration does not invoke Git.
 
-## Build and run
+## Build and test
 
 From the repository root:
 
@@ -47,21 +54,37 @@ From the repository root:
 dotnet restore PushDaLimits.sln
 dotnet build PushDaLimits.sln
 dotnet test PushDaLimits.sln
-dotnet run --project PushDaLimits.Cli
+dotnet run --project PushDaLimits.Cli -- --help
 ~~~
 
-Open <strong>PushDaLimits.sln</strong> in Visual Studio, set <strong>PushDaLimits.Cli</strong> as the startup project, and press F5 to debug.
+Open <strong>PushDaLimits.sln</strong> in Visual Studio, set <strong>PushDaLimits.Cli</strong> as the startup project, and press F5 to debug. The xUnit test project is discoverable by both <code>dotnet test</code> and Visual Studio Test Explorer.
 
-At this stage the console reports that the application is under development. The project-registration and configuration commands are being implemented in Phase 1.
+## Quick start
+
+Create the local configuration, then register an existing project directory and exchange directory:
+
+~~~powershell
+dotnet run --project PushDaLimits.Cli -- config init
+dotnet run --project PushDaLimits.Cli -- project add --id my-app --name "My App" --repo "C:/src/my-app" --exchange-dir "C:/agent-exchange/my-app"
+dotnet run --project PushDaLimits.Cli -- project list --json
+dotnet run --project PushDaLimits.Cli -- project show my-app
+dotnet run --project PushDaLimits.Cli -- project remove my-app
+~~~
+
+Both directories must already exist. Phase 1 validates their paths but does not inspect Git metadata. The exchange directory may be inside the repository if you choose; later generated reports could then appear in Git status.
+
+On Windows the default configuration file is under <code>%LOCALAPPDATA%/PushDaLimits/config.json</code>. On other platforms PushDaLimits uses <code>$XDG_CONFIG_HOME/pushdalimits/config.json</code>, or <code>~/.config/pushdalimits/config.json</code> when XDG_CONFIG_HOME is unset. Set <code>PUSHDALIMITS_CONFIG_PATH</code> to use a different file, such as a temporary config in a script or test.
+
+Run <code>dotnet run --project PushDaLimits.Cli</code> in a terminal to open the interactive menu. When standard input is redirected, supply a command; the CLI returns a usage error instead of waiting for input.
 
 ## Project layout
 
 ~~~text
 PushDaLimits.sln
-PushDaLimits.Cli/            Console entry point (current scaffold)
-PushDaLimits.UnitTests/      xUnit v3 unit tests (VSTest-compatible)
-PushDaLimits.Core/           Application use cases and policy (Phase 1)
-PushDaLimits.Infrastructure/ Local configuration and external adapters (introduced by feature)
+PushDaLimits.Cli/            Console menu, command parser, output, and exit codes
+PushDaLimits.Core/           Project registration, configuration model, validation, and use cases
+PushDaLimits.Infrastructure/ Atomic JSON configuration storage and platform paths
+PushDaLimits.UnitTests/      xUnit v3 unit and CLI contract tests
 docs/                        Design, current state, agent contract, and roadmap
 ~~~
 
@@ -81,6 +104,7 @@ MCP tool access and skill installation are separate concerns. Setup support will
 - [Phased roadmap](docs/ROADMAP.md)
 - [Current development status](docs/STATUS.md)
 - [Architecture overview](docs/ARCHITECTURE.md)
+- [Configuration contract](docs/CONFIGURATION.md)
 - [Agent exchange contract](docs/AGENT_EXCHANGE.md)
 - [Contributing guide](CONTRIBUTING.md)
 

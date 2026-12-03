@@ -1,0 +1,9 @@
+namespace PushDaLimits.Cli;
+
+public sealed record CliCommand(
+    CliCommandKind Kind,
+    string? Id = null,
+    string? Name = null,
+    string? RepositoryPath = null,
+    string? ExchangeDirectory = null,
+    bool Json = false);

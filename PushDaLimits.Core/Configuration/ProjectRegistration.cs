@@ -1,0 +1,12 @@
+namespace PushDaLimits.Core.Configuration;
+
+public sealed record ProjectRegistration(
+    string Id,
+    string Name,
+    string RepositoryPath,
+    string ExchangeDirectory)
+{
+    public string? RemoteName { get; init; }
+
+    public string? DefaultBranch { get; init; }
+}
