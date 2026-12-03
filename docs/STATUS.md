@@ -1,89 +1,90 @@
 # Development status
 
-**Last updated:** 2026-12-03<br>
-**Current phase:** Phase 2 audit complete; Phase 3 — Agent exchange and Markdown state is next<br>
-**Phase 0 status:** Complete<br>
-**Phase 1 status:** Complete — application foundation and project registry<br>
-**Phase 2 status:** Complete — local Git state and repository discovery<br>
-**Active branch:** dev (local)<br>
-**Next gate:** Phase 3 acceptance criteria in ROADMAP.md
+**Last updated:** 2026-12-04<br>
+**Current phase:** Phase 3 complete; Phase 4 — Test profiles and result history is next<br>
+**Active branch:** `dev` (local)<br>
+**Publication:** Local commits only; do not push. The repository owner publishes to origin.
 
 ## Current product state
 
-PushDaLimits is a public MIT-licensed .NET 11 console application in early development. It provides versioned local configuration, project registration, interactive and scripted commands, and read-only Git inspection/discovery. It does not yet call GitHub, publish Markdown state, process agent requests, run configured test profiles, or expose MCP tools.
+PushDaLimits is a public MIT-licensed .NET 11 console application. It has a Visual Studio solution with CLI, Core, Infrastructure, and xUnit test projects. The app supports project registration, read-only local Git inspection and bounded repository discovery, compact state reports, and a strict local Markdown exchange for the read-only `refresh-state` action. It does not yet run configured test profiles, call GitHub, publish branches, manage pull requests, or expose MCP tools/Agent Skills.
 
-## Completed in Phase 0
+The solution targets `net11.0` and keeps `AnalysisLevel=latest-all`. Agents may create commits in a project repository; PushDaLimits never creates or rewrites project commits.
 
-- Created a Visual Studio solution and .NET 11 console project.
-- Added the MIT license, editor settings, and coding-agent contribution instructions.
-- Wrote the project brief, technical design and TDD strategy, architecture, exchange contract, decision log, roadmap, status, and index.
-- Maintained the requested local documentation workspace and a public mirror under docs/.
-- Initialized the local repository and configured origin as https://github.com/croketworld/PushDaLimits.git.
+## Completed phases
 
-## Completed in Phase 1
+### Phase 0 — Charter and repository bootstrap
 
-- Reviewed the public README structure of CroketWorld's SubStudio project and created a reusable public README template without copying its prose.
-- Replaced the public README with an English introduction, practical build/debug steps, current project-registration commands, planned feature boundaries, and MIT license information. The README/template scaffold is recorded in local commit 2e5c141.
-- Added PushDaLimits.Core, PushDaLimits.Infrastructure, and PushDaLimits.UnitTests to the Visual Studio solution.
-- Implemented versioned configuration, registration validation, duplicate detection, add/list/show/remove operations, safe unregister behavior, and atomic JSON persistence.
-- Implemented config init, project add/list/show/remove, --help, JSON list/show success and error output, stable initial exit codes, and an interactive menu over the same ProjectRegistry service.
-- Added the PUSHDALIMITS_CONFIG_PATH override and documented configuration locations and schema in CONFIGURATION.md.
-- Added xUnit v3/VSTest unit and CLI contract tests.
-- Recorded the xUnit/VSTest choice in ADR-0009.
-- Kept all changes on local branch dev. This agent did not push; the owner controls publication.
+- Established the MIT-licensed repository, .NET 11 Visual Studio solution, public README baseline, and documentation/handoff structure.
+- Configured the local repository and origin. This agent does not push.
 
-## Completed in Phase 2
+### Phase 1 — Application foundation
 
-- Added a Git process adapter using argument lists, explicit working directories, UTF-8 output, terminal-prompt suppression, cancellation, and a 15-second timeout.
-- Added read-only repository snapshots with resolved root, branch or detached state, exact HEAD SHA, staged/unstaged/untracked/conflict paths, selected remote, upstream, and local ahead/behind counts.
-- Added explicit states for no upstream, missing tracking ref, unavailable, equal, ahead, behind, and diverged. Status never fetches; freshness of the remote is unknown.
-- Added bounded repository discovery, including `.git` file worktrees, excluding common generated directories, and avoiding directory reparse points. Results are candidates only and do not auto-register.
-- Added `project status`, `project discover`, optional `project add --remote`, JSON output, human output, and menu entries.
-- Added temporary-repository tests for branch/HEAD, dirty states, worktrees, moved registrations, unborn repositories, upstream states, ancestry counts, discovery bounds, parser behavior, CLI JSON, and Git timeouts.
+- Added Core, Infrastructure, and xUnit v3/VSTest projects.
+- Implemented versioned JSON configuration, project add/list/show/remove, validation, atomic persistence, interactive menu, non-interactive CLI, structured JSON output, and stable initial exit codes.
+- Added `PUSHDALIMITS_CONFIG_PATH` and Visual Studio debugging guidance.
 
-## Phase 2 deep audit
+### Phase 2 — Local Git state
 
-- Re-reviewed the latest CLI and Git implementation before starting Phase 3. `PushDaLimits.Core.Git` is present and wired to the CLI; the audit found and fixed command dispatch, redirected-stdin, JSON error mapping, menu depth parsing, and discovery-budget defects.
-- Hardened path handling for trailing newline directory names, rejected truncated ancestry counts, corrected Windows path assertions, capped discovery warnings exactly, and escaped human terminal output.
-- Removed unused result abstractions, made `ProjectRegistry` disposable, simplified static parser/validator code, and retained `AnalysisLevel=latest-all` without suppressions.
-- See [Phase 2 deep audit](PHASE2_AUDIT.md) for the full finding list and before/after diagnostics.
+- Implemented bounded Git invocation and read-only snapshots for repository root, branch/detached state, HEAD, worktree changes, remote/upstream, and cached ahead/behind comparison. Status never fetches.
+- Added bounded repository discovery, including linked worktrees, without auto-registration.
+- Deep-audited and corrected Git/CLI behavior, path/output escaping, and discovery limits. See [Phase 2 deep audit](PHASE2_AUDIT.md).
+
+### Phase 3 — Agent exchange and Markdown state
+
+- Added schema v1 parsing for UTF-8 Markdown envelopes: 64 KiB input cap, strict JSON, exact required fields, duplicate/unknown field rejection, safe IDs, SHA/timestamp checks, and inert trailing context.
+- Added the project `allowedAgentActions` list. Missing fields in existing version 1 configs default to empty; new projects enable no actions unless explicitly opted in.
+- Implemented only `refresh-state`, which requires a registered matching project, explicit action permission, current branch, and expected HEAD SHA. It inspects Git and writes reports; it does not modify the repository or contact GitHub.
+- Added per-project cross-process lock, inbox claims/recovery, queue and batch bounds, contained paths, reparse-point checks, atomic output files, idempotency lookup, and Markdown/JSON receipts.
+- Added deterministic compact Markdown/JSON state projections and `project sync`, `project process-requests`, and `project request-status` in both scripted CLI and interactive menu.
+- Added parser fixtures; service, storage, policy, config compatibility, and CLI/menu tests. Requests with malformed content or stale state leave project Git data untouched.
+- Phase boundary commit: `feat: add agent exchange protocol` on the local `dev` branch.
 
 ## Verification
 
 - .NET SDK 11.0.100 is available in the development environment.
-- dotnet restore PushDaLimits.sln completed successfully.
-- Phase 1 Release build completed with 0 warnings and 0 errors.
-- Phase 1 Release test suite passed: 27 tests, 0 failures.
-- Manual CLI smoke completed using a temporary PUSHDALIMITS_CONFIG_PATH: config init, project add, JSON list, show, remove, and list-empty all returned exit code 0. Repository and exchange directories remained intact after unregister.
-- Interactive menu and redirected-stdin behavior passed automated tests.
-- Phase 1 C# whitespace format check passed with dotnet format whitespace --folder --verify-no-changes. Documentation mirror hash check passed for all docs.
-- Phase 2 Release build passed with 0 warnings and 0 errors.
-- Phase 2 Release test suite passed: 50 tests, 0 failures.
-- `dotnet format whitespace --folder --verify-no-changes` passed.
-- CLI smoke passed for `--help` and `project discover --root . --max-depth 0 --json`; it reported this checkout without changing configuration.
-- Repository docs and the requested external documentation mirror were synchronized and hash-checked.
-- Final audited Release rebuild with `-t:Rebuild`: 0 warnings and 0 errors across all four projects at `AnalysisLevel=latest-all`.
-- Final audited test suite: 63 passed, 0 failed. It covers conflicts, bounded status paths, trailing-newline paths, JSON failure output, default menu discovery depth, and control-character escaping in project output and errors.
-- `dotnet format whitespace PushDaLimits.sln --verify-no-changes --no-restore -v minimal` passed.
-- Manual CLI smoke passed for config init, JSON project list, JSON not-found errors, and redirected-menu behavior.
-- No GitHub API, agent exchange, Markdown state report, or MCP operation is implemented yet.
+- Full Release rebuild: `dotnet build PushDaLimits.sln -t:Rebuild -c Release --no-restore --disable-build-servers -m:1 -v:minimal` — **0 warnings, 0 errors**.
+- Full Release test suite: **101 passed, 0 failed, 0 skipped**.
+- Whitespace format verification: `dotnet format whitespace PushDaLimits.sln --verify-no-changes --no-restore -v minimal` — passed.
+- `git diff --check` — passed.
+- Manual CLI smoke on a disposable Git repository: config init, project registration with explicit permission, v1 request processing, state Markdown/JSON generation, and request status lookup — passed.
+- Repository `docs/` and the configured external documentation mirror were synchronized and SHA-256 checked for every Markdown file.
+- No GitHub API calls, live credentials, pushes, or mutations to a real project repository were used.
 
-## Phase 1 acceptance
+## Implemented command surface
 
-The user configuration can be initialized; project paths can be registered, listed, shown, and removed without altering project files; invalid input maps to a stable CLI error; the Visual Studio solution builds across project references; and all tests pass.
+~~~text
+config init
+project add --id <id> --name <name> --repo <path> --exchange-dir <path> [--remote <name>] [--allow-agent-action <action>]
+project list [--json]
+project show <id> [--json]
+project remove <id>
+project status <id> [--json]
+project discover --root <path> [--max-depth 0-20] [--json]
+project sync <id> [--json]
+project process-requests <id> [--json]
+project request-status <id> <request-id> [--json]
+~~~
 
-## Phase 2 acceptance
+Request-level rejection/failure results are written as receipts inside a successful `process-requests` batch response. Exit code 5 indicates an agent-exchange storage or lock failure; exit code 130 indicates cancellation.
 
-Local status reports the exact repository root and HEAD, distinguishes uncommitted changes from commit ancestry, handles detached/unborn/worktree states, and compares only with a local tracking ref. Discovery is bounded and does not change configuration. No Git mutation or fetch is performed by these operations.
+## Current limitations and deferred work
 
-## Immediate next task
+- The only supported agent request action is read-only `refresh-state`. Test and GitHub actions remain unavailable.
+- No automatic file watcher, process-all-projects command, workflow chains, or service/background daemon exists yet.
+- Git status compares with local tracking refs only and does not fetch.
+- Exchange files stored inside a project working tree can appear in Git status; exclude the selected exchange directory if that is undesirable.
+- MCP is planned only after the non-MCP core operational gate (Phase 8). Agent Skills and documented client setup adapters follow MCP in Phases 9–10.
 
-Start Phase 3 from ROADMAP.md. Define the versioned Markdown request/report contract, safely parse and validate requests, generate atomic concise state documents, and add idempotent request-processing lifecycle tests. Never execute arbitrary Markdown content.
+## Next task: Phase 4 — Test profiles and result history
 
-## Working rules
+Start with [INDEX.md](INDEX.md), then read Phase 4 in [ROADMAP.md](ROADMAP.md), [TDD.md](TDD.md), [ARCHITECTURE.md](ARCHITECTURE.md), and the configuration contract. Implement project-owned named test profiles with executable and argument list kept separate, working directory, timeout, output bounds, and environment allowlist. Execute without a shell; store results and concise reports against the exact tested SHA; reject agent-supplied executable/argument overrides; mark results stale when HEAD changes. Introduce request schema v2 for the configured `profile` field, retain v1 `refresh-state` processing, and keep strict per-version field validation. Add tests for schema compatibility, success, failure, timeout, cancellation, launch error, large output, argument preservation, redaction, and stale SHA. Update docs, STATUS, INDEX, mirror, and create a local phase commit before moving to Phase 5.
 
-- Read docs/INDEX.md before continuing.
-- Update this file and INDEX.md after every phase.
-- Keep the local documentation workspace and repository docs/ mirror synchronized.
-- Create local commits at code phase boundaries.
-- Do not push this repository to origin; the owner will publish it.
+## Handoff rules
+
+1. Read [INDEX.md](INDEX.md) and this file before changing code; inspect local Git status and history because status can lag edits.
+2. Follow the active phase gate in [ROADMAP.md](ROADMAP.md) and keep Core independent of CLI/MCP transports.
+3. Keep `AnalysisLevel=latest-all`; fix analyzer findings at the source. Run Release rebuild, full tests, format verification, and the phase's documented smoke checks.
+4. Update repository docs and the configured external docs mirror after every phase; update STATUS and INDEX together.
+5. Commit code and phase documentation locally at the phase boundary. Do not push this repository to origin.
+6. Preserve the invariants: no arbitrary agent commands, no credentials in reports/config, and PushDaLimits does not create or rewrite project commits.

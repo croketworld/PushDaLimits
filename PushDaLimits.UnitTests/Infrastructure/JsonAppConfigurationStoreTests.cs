@@ -1,6 +1,7 @@
 using PushDaLimits.Core.Configuration;
 using PushDaLimits.Infrastructure.Configuration;
 using PushDaLimits.UnitTests.Helpers;
+using System.Text.Json;
 
 namespace PushDaLimits.UnitTests.Infrastructure;
 
@@ -32,7 +33,39 @@ public sealed class JsonAppConfigurationStoreTests
         await store.SaveAsync(new AppConfiguration { Projects = [project] }, TestContext.Current.CancellationToken);
         var loaded = await store.LoadAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(project, Assert.Single(loaded.Projects));
+        var loadedProject = Assert.Single(loaded.Projects);
+        Assert.Equal(project.Id, loadedProject.Id);
+        Assert.Equal(project.Name, loadedProject.Name);
+        Assert.Equal(project.RepositoryPath, loadedProject.RepositoryPath);
+        Assert.Equal(project.ExchangeDirectory, loadedProject.ExchangeDirectory);
+        Assert.Empty(loadedProject.AllowedAgentActions!);
+    }
+
+    [Fact]
+    public async Task LegacyProjectConfigurationDefaultsAgentActionsToDisabled()
+    {
+        using var temp = new TemporaryDirectory();
+        var path = System.IO.Path.Combine(temp.Path, "config.json");
+        var json = JsonSerializer.Serialize(new
+        {
+            schemaVersion = AppConfiguration.CurrentSchemaVersion,
+            projects = new[]
+            {
+                new
+                {
+                    id = "alpha",
+                    name = "Alpha",
+                    repositoryPath = temp.Path,
+                    exchangeDirectory = temp.Path
+                }
+            }
+        });
+        await File.WriteAllTextAsync(path, json, TestContext.Current.CancellationToken);
+        var store = new JsonAppConfigurationStore(path);
+
+        var loaded = await store.LoadAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(Assert.Single(loaded.Projects).AllowedAgentActions!);
     }
 
     [Fact]

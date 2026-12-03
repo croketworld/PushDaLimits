@@ -1,8 +1,8 @@
 # Development roadmap
 
 **Roadmap owner:** CroketWorld<br>
-**Updated:** 2026-12-03<br>
-**Current phase:** Phase 3 — Agent exchange and Markdown state<br>
+**Updated:** 2026-12-04<br>
+**Current phase:** Phase 4 — Test profiles and result history<br>
 **Publication:** Local commits only during this work; the owner will push to origin.
 
 ## How to use this roadmap
@@ -18,7 +18,7 @@ Each code phase follows the red / green / refactor cycle in [TDD.md](TDD.md). Do
 | 0 | Charter and repository bootstrap | Public-ready skeleton, documentation, MIT license, Visual Studio solution, local origin configured | Complete |
 | 1 | Application foundation | Core, project registry, CLI/menu shell, validated config | Complete |
 | 2 | Local Git state | Reliable repo, branch, dirty, upstream, and ahead/behind snapshots | Complete |
-| 3 | Agent exchange and Markdown state | Versioned inbox, reports, validation, idempotent processing | Planned |
+| 3 | Agent exchange and Markdown state | Versioned inbox, reports, validation, idempotent processing | Complete |
 | 4 | Test profiles and result history | Safe configured tests tied to exact commit SHA | Planned |
 | 5 | GitHub read-only | PR, review, and checks snapshots with auth/rate-limit handling | Planned |
 | 6 | Controlled GitHub writes | Existing-commit push and PR create/update under policy | Planned |
@@ -150,7 +150,7 @@ Let agents consume compact state and submit safe, structured requests through th
 
 ### Acceptance gate
 
-An agent can write one supported request, the app validates and processes it once, and the result is available as a concise receipt. Arbitrary command text is never executed.
+An agent can write a supported v1 request, the app validates the registered project, explicit action allowlist, branch, and expected HEAD, processes it once, and writes deterministic state and receipt projections. Replays return the original receipt. Arbitrary Markdown context is never executed. Phase 3 implements only the read-only `refresh-state` action; no GitHub operation, test runner, or repository mutation is part of this gate.
 
 ### Documentation and commit
 
@@ -165,6 +165,7 @@ Run named project-owned test profiles and report outcomes against the exact test
 ### Scope
 
 - Add profile configuration with executable and argument list, working directory, timeout, output bounds, and environment allowlist.
+- Add request schema v2 for the configured `profile` field; preserve v1 `refresh-state` compatibility and strict per-version field validation.
 - Execute without a shell; capture exit code, duration, cancellation, and bounded logs.
 - Store results and report summaries keyed by profile and commit SHA.
 - Do not accept executable/argument overrides from agent requests.
@@ -172,6 +173,7 @@ Run named project-owned test profiles and report outcomes against the exact test
 
 ### TDD and verification
 
+- Keep fixture and compatibility tests for both v1 refresh requests and v2 test-profile requests.
 - Success/failure/timeout/cancel/start failure/large output paths.
 - Verify separate arguments survive spaces and special characters.
 - Verify output and errors are bounded and secrets redacted.

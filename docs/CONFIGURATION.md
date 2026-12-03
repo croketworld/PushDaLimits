@@ -1,7 +1,7 @@
 # Local configuration contract
 
 **Schema version:** 1<br>
-**Status:** Implemented in Phases 1–2
+**Status:** Implemented in Phases 1–3
 
 PushDaLimits stores project registrations in one user-level JSON file. Configuration contains paths and non-secret project preferences only. It never stores GitHub tokens or other credentials.
 
@@ -38,13 +38,16 @@ After registering a project, the document contains an entry like:
       "repositoryPath": "C:/src/my-app",
       "exchangeDirectory": "C:/agent-exchange/my-app",
       "remoteName": "origin",
-      "defaultBranch": null
+      "defaultBranch": null,
+      "allowedAgentActions": ["refresh-state"]
     }
   ]
 }
 ~~~
 
 Property names use camel case. The schema version is required. Unknown properties are rejected so a misspelled field does not silently change behavior.
+
+`allowedAgentActions` is a project-level allowlist. It defaults to an empty list when omitted from an older version 1 file, so existing registrations do not gain new agent capabilities during an update. Phase 3 implements only `refresh-state`. Add that permission explicitly when registering a new project with `--allow-agent-action refresh-state`; a project JSON file can contain multiple action names as later phases introduce them.
 
 ## Validation rules
 
@@ -67,6 +70,9 @@ dotnet run --project PushDaLimits.Cli -- project list
 dotnet run --project PushDaLimits.Cli -- project list --json
 dotnet run --project PushDaLimits.Cli -- project show my-app --json
 dotnet run --project PushDaLimits.Cli -- project status my-app --json
+dotnet run --project PushDaLimits.Cli -- project sync my-app [--json]
+dotnet run --project PushDaLimits.Cli -- project process-requests my-app [--json]
+dotnet run --project PushDaLimits.Cli -- project request-status my-app request-id [--json]
 dotnet run --project PushDaLimits.Cli -- project discover --root "C:/src" --max-depth 3 --json
 dotnet run --project PushDaLimits.Cli -- project remove my-app
 ~~~
@@ -77,6 +83,6 @@ dotnet run --project PushDaLimits.Cli -- project remove my-app
 
 Configuration writes use a temporary file in the same directory and then replace the target file. A process-local gate prevents concurrent mutations through one ProjectRegistry instance. Cross-process locking is reserved for the automation phase.
 
-For list/show/status/discovery commands with --json, failures are written to stdout as JSON with error.code and error.message, with an issues array when configuration validation failed. Usage/configuration failures return exit code 2; Git dependency or repository failures return exit code 4; unexpected failures return 1.
+For supported commands with --json, failures are written to stdout as JSON with error.code and error.message, with an issues array when configuration validation failed. Usage/configuration failures return exit code 2; Git dependency or repository failures return exit code 4; agent-exchange storage/lock failures return exit code 5; unexpected failures return 1. Request-level rejection or execution failure is a receipt inside the process batch result, not a CLI transport failure.
 
-The stable validation issue codes and CLI error categories are defined by the Core implementation and exercised by unit tests. Error messages include the field and the action needed to correct common invalid input.
+The exchange storage uses a cross-process per-project lock. Exchange report and receipt files use same-directory temporary writes and atomic replacement. See [Agent exchange contract](AGENT_EXCHANGE.md) for the request schema and generated folders. The stable validation issue codes and CLI error categories are defined by Core and exercised by unit tests. Error messages include the field and the action needed to correct common invalid input.

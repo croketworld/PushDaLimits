@@ -1,7 +1,7 @@
 # Architecture overview
 
-**Status:** Phases 1–2 implemented; later components remain proposed<br>
-**Updated:** 2026-12-03
+**Status:** Phases 1–3 implemented; GitHub, test profiles, MCP, and agent installers remain planned<br>
+**Updated:** 2026-12-04
 
 ## Design shape
 
@@ -15,12 +15,12 @@ The intended layout is:
 |---|---|
 | PushDaLimits.Cli | Console menu, command parsing, output formatting, and process exit codes. |
 | PushDaLimits.Core | Use cases, domain models, validation, policy decisions, and interfaces. |
-| PushDaLimits.Infrastructure | Git process adapter, GitHub API adapter, configuration, file exchange, test runner, and operation history. |
+| PushDaLimits.Infrastructure | Git process adapter, configuration and agent-exchange file stores; future GitHub API adapter, test runner, and operation history. |
 | PushDaLimits.Mcp | Future MCP transport adapter over Core; added after the CLI application is operational. |
 | PushDaLimits.UnitTests | xUnit v3/VSTest unit and CLI contract tests. |
 | tests/PushDaLimits.IntegrationTests | Temporary repositories, local process behavior, and mocked HTTP/API boundaries. |
 
-The current solution includes CLI, Core, Infrastructure, and UnitTests projects. Later projects are introduced as their responsibilities become active, rather than as empty placeholders.
+The current solution includes CLI, Core, Infrastructure, and UnitTests projects. Phase 3's exchange service is in Core, and its filesystem adapter is in Infrastructure. Later projects are introduced as their responsibilities become active, rather than as empty placeholders.
 
 ## Dependency direction
 
@@ -42,7 +42,7 @@ A shared operation registry maps both interfaces to the same use cases. This kee
 
 ### Application core
 
-Core owns operations such as registering a project, reading its state, generating a report, validating an agent request, running a configured test profile, and authorizing an allowed GitHub operation.
+Core owns operations such as registering a project, reading its state, generating a report, validating an agent request, running a configured test profile, and authorizing an allowed GitHub operation. `AgentExchangeService` resolves a registered project, serializes exchange work, validates the request against project policy and the current Git branch/SHA, and builds state and receipt models.
 
 Use cases return structured results. Phase 2's `GitStatusService` resolves a registered project and calls the Git inspection port; the CLI renders the same result as human-readable output or JSON. Interface adapters decide how to render results as a table, Markdown, JSON, or MCP output.
 
@@ -62,10 +62,11 @@ The exact .NET API library and auth flow are to be selected by an ADR before the
 
 ### Configuration and persistence
 
-- User-level configuration stores registered project paths, exchange paths, default branches, remote selection, test profile names, timeouts, and policy.
+- User-level configuration stores registered project paths, exchange paths, default branches, remote selection, `allowedAgentActions`, test profile names, timeouts, and policy.
+- The action allowlist is empty by default, including when a legacy version 1 registration omits the field.
 - Credentials are not stored in ordinary project configuration.
 - Operation history stores IDs, timestamps, state transitions, commit SHAs, durations, and report references; it excludes secret values and unbounded raw output.
-- The exchange directory contains the agent-facing Markdown and request queue.
+- The exchange directory contains the agent-facing Markdown and request queue. Phase 3 manages `inbox`, `processing`, `done`, `failed`, `outbox/state`, and `outbox/operations`. Claims and report projections use bounded files, contained paths, atomic moves/writes, and a cross-process project lock.
 - The repository report copy is not the authoritative database.
 
 Use an atomic file-write pattern for reports and request status transitions. Add SQLite only if durable queue behavior or concurrent projects make JSON configuration and append-only operation records insufficient; document that choice in an ADR.
@@ -95,7 +96,7 @@ Never summarize a test as passing if it was run against a different commit than 
 
 ## Interfaces
 
-The CLI command surface is versioned by documented behavior. Commands return structured success/failure results and stable exit codes. JSON output is designed for scripts and MCP consumers; Markdown is for people and agent context.
+The CLI command surface is versioned by documented behavior. Commands return structured success/failure results and stable exit codes. JSON output is designed for scripts and MCP consumers; Markdown is for people and agent context. Phase 3 implements `project sync`, `project process-requests`, and `project request-status`. Its only agent action, `refresh-state`, reads local Git state and writes exchange reports; it does not call GitHub or mutate the repository.
 
 The MCP server is a separate host that composes the same Core services. Local stdio is the first transport candidate. The server exposes a deliberately small set of typed tools and selected resources, never a generic arbitrary-command tool.
 
@@ -104,7 +105,7 @@ Portable Agent Skills are packaged separately from the .NET MCP process. Skills 
 ## Error and concurrency behavior
 
 - Use operation IDs and idempotency keys for request processing.
-- Serialize mutating operations per repository with a process-level and cross-process lock.
+- Serialize exchange operations per registered project with a cross-process file lock. Future repository mutations must also serialize per repository.
 - Read-only status queries can run concurrently if Git access is safe.
 - Classify expected failures: invalid config, not a repository, dirty worktree, missing upstream, authentication, rate limit, timeout, conflict, stale request, and remote failure.
 - Preserve the original request and write a terminal failure status when processing fails.

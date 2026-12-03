@@ -8,4 +8,6 @@ internal sealed record CliCommand(
     string? ExchangeDirectory = null,
     bool Json = false,
     string? RemoteName = null,
-    int MaxDepth = 3);
+    int MaxDepth = 3,
+    string? RequestId = null,
+    string? AllowedAgentAction = null);

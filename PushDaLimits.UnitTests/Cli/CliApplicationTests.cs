@@ -50,7 +50,8 @@ public sealed class CliApplicationTests
             "--id", "alpha",
             "--name", "Alpha",
             "--repo", repository,
-            "--exchange-dir", exchange
+            "--exchange-dir", exchange,
+            "--allow-agent-action", "refresh-state"
         ], true, cancellationToken));
 
         output.GetStringBuilder().Clear();
@@ -66,6 +67,12 @@ public sealed class CliApplicationTests
         output.GetStringBuilder().Clear();
         Assert.Equal(0, await application.RunAsync(["project", "show", "alpha", "--json"], true, cancellationToken));
         Assert.Contains(@"""id"": ""alpha""", output.ToString(), StringComparison.Ordinal);
+        using (var projectJson = JsonDocument.Parse(output.ToString()))
+        {
+            Assert.Equal(
+                "refresh-state",
+                projectJson.RootElement.GetProperty("allowedAgentActions")[0].GetString());
+        }
 
         output.GetStringBuilder().Clear();
         Assert.Equal(0, await application.RunAsync(["project", "show", "alpha", "--json"], true, cancellationToken));

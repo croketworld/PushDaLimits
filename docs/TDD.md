@@ -3,7 +3,7 @@
 **Product:** PushDaLimits<br>
 **Version:** 0.1 design baseline<br>
 **Status:** Approved direction; implementation decisions may be refined by ADR<br>
-**Updated:** 2026-12-03
+**Updated:** 2026-12-04
 
 ## 1. Purpose
 
@@ -112,7 +112,7 @@ The concrete GitHub .NET library, API version, and auth strategy are intentional
 
 ## 9. CLI and menu contract
 
-### Implemented in Phases 1–2
+### Implemented in Phases 1–3
 
 - config init
 - project add, list, show, and remove
@@ -121,24 +121,27 @@ The concrete GitHub .NET library, API version, and auth strategy are intentional
 - `project status <id> [--json]` for local branch, HEAD, worktree, upstream, and local ahead/behind state
 - `project discover --root <path> [--max-depth 0-20] [--json]` for bounded candidate discovery
 - Optional `--remote <name>` project preference for status display
+- `project sync <id> [--json]` for local Markdown/JSON state projections
+- `project process-requests <id> [--json]` and `project request-status <id> <request-id> [--json]` for the bounded version 1 exchange lifecycle
+- `project add --allow-agent-action refresh-state` to opt one project into the implemented read-only action; existing configurations default to an empty allowlist
 
 Project registration validates IDs, existing absolute directories, duplicate paths, and configuration schema version. Removing an entry never deletes the project or exchange directory. Status is read-only and never fetches. Discovery never registers candidates. When standard input is redirected, launching without a command returns a usage error without prompting.
 
 ### Planned in later phases
 
-- sync and Markdown state reports
 - tests run using a named profile
-- requests process and request status
+- test-profile requests through a new v2 envelope, retaining strict schema v1 support for `refresh-state`
+- additional request actions beyond the Phase 3 `refresh-state` action
 - GitHub pull request status, ensure, and checks
 - watch for new exchange requests
 - MCP serve, added only in the MCP phase
 
 Interactive mode may ask configuration questions. Script mode must never wait for stdin. Provide JSON output for agents and automation, stable exit codes, cancellation, timeout, and a concise human-readable error on stderr.
 
-Implemented exit categories are 0 for success, 1 for an unexpected application failure, 2 for usage or configuration errors, 4 for Git dependency/repository failures, and 130 for cancellation. Later phases add the remaining policy, stale-request, and test-profile categories. Freeze the complete mapping with CLI contract tests before public release.
+Implemented exit categories are 0 for command success, 1 for an unexpected application failure, 2 for usage/configuration/not-found errors, 4 for Git dependency/repository failures, 5 for agent-exchange storage/lock failures, and 130 for cancellation. Per-request rejection and failure outcomes are durable receipts returned within a successful batch command; they do not represent a failure to run the CLI operation. Freeze the complete mapping with CLI contract tests before public release.
 ## 10. Agent exchange
 
-Requests are Markdown files with a strict JSON metadata comment and freeform Markdown context. The JSON block determines all machine behavior; the Markdown body does not grant capabilities. Validate schema version, registered project, action allowlist, branch, expected SHA, profile, size, and idempotency.
+Phase 3 implements requests as Markdown files with a strict JSON metadata comment and freeform Markdown context. The JSON block determines all machine behavior; the Markdown body does not grant capabilities. Schema v1 supports only `refresh-state`; the parser checks schema/version, field uniqueness, encoding, size, registered project, explicit action allowlist, branch, expected SHA, and idempotency. Reports and receipts are bounded deterministic Markdown/JSON projections. See [Agent exchange contract](AGENT_EXCHANGE.md) for the exact field and storage rules.
 
 Reports include the HEAD SHA, timestamps, data freshness, and explicit unavailable states. Keep default responses small. Do not copy entire diffs, full test logs, environment variables, or secrets into agent context. See [Agent exchange contract](AGENT_EXCHANGE.md).
 
@@ -155,7 +158,7 @@ Reports include the HEAD SHA, timestamps, data freshness, and explicit unavailab
 
 ### Test layers
 
-- **Unit:** state comparisons, config validation, request parsing, policy decisions, idempotency, Markdown rendering, exit mapping.
+- **Unit:** state comparisons, config validation, request parsing, policy decisions, idempotency, Markdown rendering, exit mapping, filesystem queue and receipt behavior.
 - **Contract:** versioned request schemas, CLI JSON output, GitHub typed responses, MCP tool and resource schemas, skill package metadata.
 - **Integration:** temporary working/bare Git repositories, real Git process invocation, test-profile process execution, filesystem watcher behavior, mocked GitHub HTTP.
 - **End-to-end:** CLI/menu flow from project registration to state report; eventually MCP client request through the same use case.

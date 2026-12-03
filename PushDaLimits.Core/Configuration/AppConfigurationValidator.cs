@@ -49,6 +49,8 @@ public static class AppConfigurationValidator
                 issues.Add(new ConfigurationIssue("project.name.required", "A project display name is required."));
             }
 
+            ValidateAllowedAgentActions(project.AllowedAgentActions, project.Id, issues);
+
             var repositoryPath = ResolveExistingDirectory(project.RepositoryPath, "repository", project.Id, issues);
             var exchangePath = ResolveExistingDirectory(project.ExchangeDirectory, "exchange", project.Id, issues);
 
@@ -114,6 +116,40 @@ public static class AppConfigurationValidator
                 "Project IDs must start with a lowercase letter or digit and contain only lowercase letters, digits, or hyphens (up to 63 characters)."));
         }
     }
+
+    private static void ValidateAllowedAgentActions(
+        IReadOnlyList<string>? actions,
+        string? projectId,
+        List<ConfigurationIssue> issues)
+    {
+        if (actions is null)
+        {
+            issues.Add(new ConfigurationIssue(
+                "project.agent-actions.missing",
+                $"Project '{projectId}' must contain an agent action allowlist."));
+            return;
+        }
+
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var action in actions)
+        {
+            if (string.IsNullOrWhiteSpace(action)
+                || action.Length > 64
+                || action.Any(character => !(char.IsAsciiLetterLower(character) || character == '-')))
+            {
+                issues.Add(new ConfigurationIssue(
+                    "project.agent-action.invalid",
+                    $"Project '{projectId}' contains an invalid agent action name."));
+            }
+            else if (!known.Add(action))
+            {
+                issues.Add(new ConfigurationIssue(
+                    "project.agent-action.duplicate",
+                    $"Project '{projectId}' contains a duplicate agent action."));
+            }
+        }
+    }
+
     private static string? ResolveExistingDirectory(
         string? path,
         string pathKind,

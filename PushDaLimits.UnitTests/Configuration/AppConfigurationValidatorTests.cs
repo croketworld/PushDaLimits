@@ -114,6 +114,30 @@ public sealed class AppConfigurationValidatorTests
 
         Assert.Contains(result.Issues, issue => issue.Code == "project.exchange.duplicate");
     }
+
+    [Fact]
+    public void AgentActionAllowlistRejectsInvalidAndDuplicateEntries()
+    {
+        using var temp = new TemporaryDirectory();
+        var project = CreateProject("alpha", temp, "repo", "exchange") with
+        {
+            AllowedAgentActions = ["refresh-state", "refresh-state", "Run Command"]
+        };
+
+        var result = AppConfigurationValidator.Validate(new AppConfiguration { Projects = [project] });
+
+        Assert.Contains(result.Issues, issue => issue.Code == "project.agent-action.invalid");
+        Assert.Contains(result.Issues, issue => issue.Code == "project.agent-action.duplicate");
+    }
+
+    [Fact]
+    public void AgentActionsAreDisabledByDefaultForNewRegistrations()
+    {
+        var project = new ProjectRegistration("alpha", "Alpha", "C:/repo", "C:/exchange");
+
+        Assert.Empty(project.AllowedAgentActions!);
+    }
+
     private static ProjectRegistration CreateProject(string id, TemporaryDirectory temp, string repoName, string exchangeName)
     {
         return new ProjectRegistration(

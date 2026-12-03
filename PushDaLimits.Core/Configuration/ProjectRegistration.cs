@@ -9,4 +9,6 @@ public sealed record ProjectRegistration(
     public string? RemoteName { get; init; }
 
     public string? DefaultBranch { get; init; }
+
+    public IReadOnlyList<string>? AllowedAgentActions { get; init; } = [];
 }

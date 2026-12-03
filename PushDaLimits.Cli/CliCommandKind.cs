@@ -10,5 +10,8 @@ internal enum CliCommandKind
     ProjectAdd,
     ProjectRemove,
     ProjectStatus,
-    ProjectDiscover
+    ProjectDiscover,
+    ProjectSync,
+    ProjectProcessRequests,
+    ProjectRequestStatus
 }

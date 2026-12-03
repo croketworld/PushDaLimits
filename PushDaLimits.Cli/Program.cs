@@ -1,8 +1,10 @@
 using PushDaLimits.Cli;
 using PushDaLimits.Core.Configuration;
+using PushDaLimits.Core.AgentExchange;
 using PushDaLimits.Core.Git;
 using PushDaLimits.Core.Projects;
 using PushDaLimits.Infrastructure.Configuration;
+using PushDaLimits.Infrastructure.AgentExchange;
 using PushDaLimits.Infrastructure.Git;
 
 var pathProvider = new DefaultUserConfigurationPathProvider();
@@ -16,7 +18,11 @@ var application = new CliApplication(
     Console.Out,
     Console.Error,
     gitStatusService: gitStatusService,
-    repositoryDiscovery: new GitRepositoryDiscovery());
+    repositoryDiscovery: new GitRepositoryDiscovery(),
+    agentExchangeService: new AgentExchangeService(
+        projectRegistry,
+        gitStatusService,
+        new FileAgentExchangeStore()));
 
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, eventArgs) =>

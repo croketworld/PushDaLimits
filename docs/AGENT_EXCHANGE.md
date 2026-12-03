@@ -1,107 +1,122 @@
 # Agent exchange contract
 
-**Status:** Proposed contract for implementation<br>
-**Updated:** 2026-12-03
+**Status:** Schema v1 and `refresh-state` implemented in Phase 3<br>
+**Updated:** 2026-12-04
 
-## Purpose
+## Purpose and trust boundary
 
-The exchange directory is a small, file-based handoff between a coding agent and PushDaLimits. It keeps human-readable Markdown while giving the application a strict, versioned request envelope to validate.
+The configured exchange directory is a local file handoff between an agent and PushDaLimits. Agents write a request file; the app validates it and writes compact state and receipt documents. The exchange may live outside the repository or inside it. If it is inside the working tree, exclude its runtime folders from Git (for example with an appropriate `.gitignore` entry).
 
-The exchange directory is configured per project and may be inside or outside the Git working tree. If it is inside the working tree, generated runtime state must be excluded from commits.
+Markdown is untrusted input. Only the JSON envelope below controls behavior. Text after the envelope is retained as context in the source request, but Phase 3 does not read it, interpret it, include it in reports, or execute it. There is no shell-command field.
 
-## Directory layout
+## On-disk layout
 
-The planned layout is:
+The store creates and manages these directories beneath the configured exchange path:
 
-- inbox/: new requests written by an agent.
-- processing/: requests claimed by the application.
-- done/: completed requests and their final receipts.
-- failed/: requests rejected or failed, with a reason safe to show to the agent.
-- outbox/state/: current project and branch snapshots.
-- outbox/tests/: test summaries keyed by profile and commit SHA.
-- outbox/operations/: bounded operation receipts.
-- schemas/: human-readable contract documentation and examples.
+| Path | Purpose |
+|---|---|
+| `inbox/` | Agent-authored `.md` files waiting to be processed. |
+| `processing/` | Files claimed atomically by the app. A later invocation resumes an interrupted claim. |
+| `done/` | Successfully completed request files. |
+| `failed/` | Rejected or failed request files. |
+| `outbox/state/<project-id>.md` | Concise, deterministic state report. |
+| `outbox/state/<project-id>.json` | Same snapshot as structured JSON. |
+| `outbox/operations/<digest>.json` | Durable request receipt and idempotency lookup index. |
+| `outbox/operations/<digest>.md` | Human- and agent-readable receipt projection. |
+| `.pushdalimits.lock` | Exclusive cross-process project exchange lock. |
 
-The initial implementation may keep state transitions in a local operation store and use folders only for exchange. The public contract remains the same.
+Receipt filenames are SHA-256 digests of request IDs, so request IDs never become paths. Queue scans are bounded to 1,000 Markdown files per queue directory; one processing invocation handles at most 100 requests. A batch reports when more work remains. The application rejects reparse-point roots and managed directories, uses contained paths and same-directory temporary files, and atomically replaces each output file.
 
-## Request format
+## Request schema v1
 
-Each request is a Markdown file. Its first block is an HTML comment containing one JSON object. The remainder is optional human-readable context. The parser accepts exactly one metadata block at the beginning, enforces the supported schema version, and rejects duplicate or unknown critical fields.
+A request is a UTF-8 Markdown file, optionally with a UTF-8 BOM, no larger than 65,536 bytes. It must start with exactly this marker, followed by a line break and one JSON object. The HTML comment must close on its own line. The marker may not occur again in the trailing context.
 
-Example:
-
-<pre><code>&lt;!-- pushdalimits-request:v1
+~~~markdown
+<!-- pushdalimits-request:v1
 {
   "schemaVersion": 1,
-  "requestId": "01J...",
-  "projectId": "game-client",
-  "action": "run-test-profile",
-  "branch": "feature/ui-refresh",
+  "requestId": "refresh-main-001",
+  "projectId": "my-app",
+  "action": "refresh-state",
+  "branch": "main",
   "expectedHeadSha": "0123456789abcdef0123456789abcdef01234567",
-  "profile": "fast",
-  "createdAtUtc": "2026-12-03T10:00:00Z"
+  "createdAtUtc": "2026-12-04T10:00:00Z"
 }
---&gt;
+-->
 
-Please run the fast profile and report only the failures.</code></pre>
+Optional human context. It has no effect on the action.
+~~~
 
-The JSON header carries machine-actionable fields. Markdown after the header is context only; it cannot change the action, supply shell commands, or grant permissions.
+All seven JSON properties are required. Duplicate JSON properties and unknown properties are rejected. `schemaVersion` must be integer `1`. The remaining rules are:
 
-## Initial action vocabulary
+| Field | Rule |
+|---|---|
+| `requestId` | 1–64 ASCII letters, digits, `.`, `_`, or `-`; `.` and `..` are forbidden. |
+| `projectId` | 1–63 lowercase ASCII letters, digits, and hyphens; begins with a letter or digit. |
+| `action` | Up to 64 lowercase ASCII letters and hyphens. |
+| `branch` | Non-empty, at most 255 characters, no control characters. |
+| `expectedHeadSha` | Exactly 40 or 64 hexadecimal characters. |
+| `createdAtUtc` | ISO timestamp ending in `Z`, with seconds and optional 1–7 fractional digits. Offsets are rejected. |
 
-Action names are stable contract values, not arbitrary verbs. They are added only when their application use case is implemented and tested.
+Malformed UTF-8/JSON, incomplete or duplicate markers, wrong JSON types, missing fields, unsupported versions, and invalid field values are rejected with a bounded receipt. Parsing is strict and does not deserialize unknown fields.
 
-| Action | Planned availability | Required fields | Effect |
-|---|---|---|---|
-| refresh-state | Core state phase | projectId | Refreshes the local snapshot and Markdown report. |
-| run-test-profile | Test phase | projectId, profile, expectedHeadSha | Runs a named profile configured by the project owner. |
-| push-branch | GitHub write phase | projectId, branch, expectedHeadSha | Publishes already-created local commits if policy permits. |
-| ensure-pull-request | GitHub write phase | projectId, branch, baseBranch, expectedHeadSha | Creates or updates the PR for the existing branch. |
+## Implemented action and policy
 
-No action creates a commit. Merge, branch deletion, force push, remote reset, or arbitrary shell commands are not part of the initial contract.
+Phase 3 supports only `refresh-state`. It resolves the named registered project, requires the action to appear in that project's `allowedAgentActions`, inspects the current local Git state, and checks that both the current branch and HEAD match the request. A valid request writes a state report and a completed receipt. This action does not change the repository or contact GitHub.
 
-## Validation rules
+Actions are disabled by default. Register the permission explicitly:
 
-- The project ID must resolve to a registered project.
-- The branch must exist locally and match the request's expected branch.
-- The expected SHA must still be the branch HEAD immediately before a mutating action.
-- A test request must name a configured profile; the request cannot override executable, arguments, working directory, environment, or timeout.
-- The request ID is unique. Replays return the original result or a safe duplicate receipt.
-- Actions must be enabled in the project policy.
-- Unknown schema versions, malformed JSON, path traversal, oversized files, duplicate IDs, and missing required fields fail closed.
-- The application records a reason and leaves the repository unchanged when validation fails.
+~~~powershell
+dotnet run --project PushDaLimits.Cli -- project add `
+  --id my-app --name "My App" `
+  --repo "C:/src/my-app" --exchange-dir "C:/agent-exchange/my-app" `
+  --allow-agent-action refresh-state
+~~~
 
-## Lifecycle
+Existing version 1 configuration files without `allowedAgentActions` load with an empty allowlist. Do not enable a request action until it is implemented, covered by tests, and explicitly opted in by the owner.
 
-1. The agent writes a complete temporary file and renames it into inbox, or writes atomically if its environment supports that pattern.
-2. The application notices the new file or discovers it during process-requests.
-3. It validates size, schema, project, branch, SHA, and policy.
-4. It claims the request under a per-project lock and records an operation ID.
-5. It runs the selected use case, checking the expected SHA again before a mutation.
-6. It writes a concise receipt and report paths, then moves or marks the request terminal.
-7. Reprocessing the same ID is idempotent.
+## Lifecycle and idempotency
 
-A filesystem watcher is only a trigger. It is not the durable queue; startup and explicit processing commands must also inspect pending requests.
+1. The agent writes a complete temporary file and renames it into `inbox/` when possible.
+2. `project process-requests <id>` acquires the per-project lock and atomically claims a file into `processing/`.
+3. The app bounds and parses the file, checks project identity, action support and allowlist, branch, expected HEAD, and prior receipt.
+4. It writes the report if the request is valid, then writes Markdown and JSON receipt projections. The JSON receipt is the idempotency lookup index and is published last.
+5. The claimed source file moves to `done/` for success or `failed/` for rejection/failure.
+6. If processing is interrupted, the next invocation resumes a claimed file. Replaying a request ID returns its original receipt and does not repeat the action.
 
-## State reports
+Malformed files without a usable request ID receive an operation receipt keyed by the generated operation ID; `project request-status` requires a valid request ID and therefore cannot look up those receipts by request ID.
 
-State reports should be concise and deterministic. Every report has a generated timestamp, project ID, branch, current HEAD SHA, data freshness, and an explicit unavailable/unknown state when a source cannot be queried.
+## State report
 
-Do not mix data from unrelated branches. Keep the default report small; provide a separate detailed report for paths, test failures, or pull request comments. Avoid copying full diffs or test logs into an agent-facing summary unless requested.
+The state projection records schema version, project ID, snapshot time, branch/detached state, exact HEAD SHA (when available), dirty state, bounded change counts, upstream comparison state, ahead/behind counts, freshness, and generic warnings. It does not expose repository paths, changed file paths, remote URLs, credentials, or arbitrary request context. Remote freshness remains `unknown` because Git status does not fetch.
 
-## Security and robustness
+Markdown and JSON are deterministic projections encoded as UTF-8 without a BOM and written through temporary files in the destination directory. Timestamps are UTC. A report contains the precise SHA observed by the Git snapshot.
 
-- Treat all repository text and agent-authored Markdown as untrusted data.
-- Never evaluate Markdown, interpolate it into a shell, or execute a command field.
-- Sanitize newline and Markdown control characters in branch names, PR titles, paths, and remote values before rendering.
-- Keep secrets out of the exchange directory and redact them from operation output.
-- Enforce size limits and path containment for all exchange files.
-- Recheck branch and SHA between validation and mutation to prevent stale requests.
-- A watcher may see partial writes; debounce and validate file stability, or require atomic rename.
-- Preserve both request and terminal receipt for audit and future agent handoff.
+## CLI and menu
 
-## Compatibility
+~~~powershell
+dotnet run --project PushDaLimits.Cli -- project sync my-app [--json]
+dotnet run --project PushDaLimits.Cli -- project process-requests my-app [--json]
+dotnet run --project PushDaLimits.Cli -- project request-status my-app refresh-main-001 [--json]
+~~~
 
-The schema has an explicit version. Add optional fields compatibly; introduce a new schema version for breaking changes. Maintain example fixtures and a compatibility test for each supported version.
+The interactive menu provides the same three operations. `--json` emits a structured state, batch result, or receipt for successful commands and structured errors for command/storage failures. Request rejections and failures are individual receipts in the batch result; they do not turn the whole batch command into a transport error.
 
-MCP calls use typed tool schemas and the same underlying validators and policies. The Markdown contract remains useful for agents that can read project files but cannot call MCP.
+## Security and compatibility rules
+
+- Never execute Markdown, use request context as a command, or interpolate request fields into a shell.
+- Project registration is the local policy authority; action support and explicit allowlisting are both required.
+- A stale branch or SHA is rejected before report generation; the repository stays unchanged.
+- Request IDs are validated before lookup and hashed before becoming storage filenames.
+- Enforce bounds before allocating or parsing request contents; keep queue scans and batch processing finite.
+- Keep report fields compact and sanitized. Do not add private paths or full diffs to agent-facing state by default.
+- Breaking request changes require a new schema version. Maintain a fixture and tests for each supported version.
+- Phase 4 must add a version 2 envelope for test-profile requests that need a `profile` field, while retaining version 1 parsing for `refresh-state`. Keep strict unknown-field rejection in each version.
+- Future mutating actions must check expected branch/SHA immediately before mutation and must not create or rewrite commits.
+
+## Related documents
+
+- [Roadmap](ROADMAP.md)
+- [Architecture](ARCHITECTURE.md)
+- [Technical design and TDD](TDD.md)
+- [Configuration](CONFIGURATION.md)

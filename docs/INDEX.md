@@ -5,8 +5,8 @@
 **Project:** PushDaLimits<br>
 **Purpose:** Local Git/GitHub workflow coordination for AI coding agents<br>
 **License:** MIT<br>
-**Status:** Phase 2 audited and complete; Phase 3 — Agent exchange and Markdown state is next<br>
-**Last reviewed:** 2026-12-03
+**Status:** Phase 3 complete; Phase 4 — Test profiles and result history is next<br>
+**Last reviewed:** 2026-12-04
 
 ## Current state at a glance
 
@@ -14,11 +14,12 @@
 - Phase 1 implements user-level versioned JSON configuration and project registration: init, add, list, show, and remove.
 - Phase 2 adds local Git status snapshots, ahead/behind comparison against cached tracking refs, and bounded repository discovery.
 - A deep Phase 2 audit fixed CLI dispatch/output regressions, a discovery-budget bug, and all 442 `latest-all` analyzer warnings; see [Phase 2 audit](PHASE2_AUDIT.md).
-- The interactive menu and scripted CLI use the same registry, with human or JSON status/discovery output.
-- Git status does not fetch. GitHub integration, agent request processing, MCP server, and Agent Skills installer are still planned.
-- Phase 0, Phase 1, and Phase 2 are committed locally on dev. This agent creates local commits only and does not push.
+- Phase 3 adds a strict Markdown/JSON request envelope, explicit per-project `refresh-state` allowlisting, atomic state projections, recoverable/idempotent request processing, durable receipts, CLI commands, and menu actions.
+- The interactive menu and scripted CLI share the same application services. `project sync`, `project process-requests`, and `project request-status` are available in human and JSON modes.
+- Git status does not fetch. Test profiles, GitHub integration, MCP server, and Agent Skills installers are still planned.
+- Phases 0–3 are committed locally on `dev`. This agent creates local commits only and does not push.
 
-Current functionality includes project configuration and read-only local Git inspection. Do not describe later roadmap capabilities as available.
+Current functionality includes project configuration, read-only local Git inspection, compact Markdown/JSON state reports, and validated `refresh-state` exchange requests. Do not describe later roadmap capabilities as available.
 
 ## Handoff instructions for any contributor or agent
 
@@ -41,7 +42,7 @@ Current functionality includes project configuration and read-only local Git ins
 | 4 | TDD.md | Technical structure, behavior contracts, security, and test-first rules. |
 | 5 | ARCHITECTURE.md | System components and dependency boundaries. |
 | 6 | CONFIGURATION.md | Version 1 user configuration shape and CLI operations. |
-| 7 | AGENT_EXCHANGE.md | Future Markdown request/report contract and safety rules. |
+| 7 | AGENT_EXCHANGE.md | Implemented v1 Markdown request/report contract and safety rules. |
 | 8 | DECISIONS.md | Decisions that should not be silently reversed. |
 | 9 | PROJECT_BRIEF.md | Product goals, scope, non-goals, and success measures. |
 
@@ -55,7 +56,7 @@ Current functionality includes project configuration and read-only local Git ins
 - [Phase 2 deep audit](PHASE2_AUDIT.md) — defects found, fixes, analyzer cleanup, tests, and audit handoff.
 - [Architecture overview](ARCHITECTURE.md) — components, data, failures, and trust boundaries.
 - [Configuration contract](CONFIGURATION.md) — implemented JSON schema, path validation, and CLI examples.
-- [Agent exchange contract](AGENT_EXCHANGE.md) — future Markdown request lifecycle and safety rules.
+- [Agent exchange contract](AGENT_EXCHANGE.md) — implemented v1 Markdown request lifecycle and safety rules.
 - [Architecture decisions](DECISIONS.md) — accepted choices and consequences.
 
 At repository root:
@@ -66,9 +67,9 @@ At repository root:
 - PushDaLimits.sln is the Visual Studio solution.
 - PushDaLimits.Cli is the console host and menu.
 - PushDaLimits.Core contains models, validation, and application services.
-- PushDaLimits.Infrastructure contains local configuration storage and platform paths.
+- PushDaLimits.Infrastructure contains local configuration, Git process, and agent-exchange file adapters.
 - PushDaLimits.UnitTests contains xUnit v3/VSTest unit and CLI contract tests.
-- `project status <id> [--json]` reports local Git state; `project discover` lists bounded repository candidates without registering them.
+- `project status <id> [--json]` reports local Git state; `project sync`, `project process-requests`, and `project request-status` use the configured agent exchange; `project discover` lists bounded repository candidates without registering them.
 
 ## Project principles
 

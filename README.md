@@ -9,7 +9,7 @@
   <a href="https://dotnet.microsoft.com/"><img alt=".NET 11" src="https://img.shields.io/badge/.NET-11.0-512BD4"></a>
 </p>
 
-> **Early development:** Phase 2 is complete. PushDaLimits can inspect registered local Git repositories and discover repository candidates. Agent Markdown exchange and GitHub integration are planned next.
+> **Early development:** Phase 3 is complete. PushDaLimits can inspect registered local Git repositories, publish compact Markdown/JSON state, and process allowlisted `refresh-state` requests from an agent exchange directory. GitHub integration and the MCP server are still planned.
 
 ## What is PushDaLimits?
 
@@ -27,14 +27,17 @@ Agents will create commits in the local repository. PushDaLimits will detect tho
 - Inspect branch, exact HEAD SHA, staged/unstaged/untracked changes, upstream, and ahead/behind commits with `project status`.
 - Discover Git repositories and linked worktrees under a bounded directory depth without registering them automatically.
 - Select a preferred project remote with `--remote` when registering a project.
+- Publish an atomic local state snapshot as Markdown and JSON with `project sync`.
+- Process strict, versioned Markdown request files with `project process-requests`, and inspect durable receipts with `project request-status`.
+- Explicitly allow the implemented `refresh-state` action per project; projects default to no agent actions.
 
 Unregistering a project removes only its registration. It leaves repository and exchange files untouched.
 Status is read-only and compares against the last locally cached upstream ref. It never fetches, so the remote's current freshness is unknown. A missing tracking ref is reported explicitly.
 
+The Phase 3 request action only reads local Git state and writes exchange reports. It does not mutate the repository or call GitHub. Request Markdown is treated as untrusted input; context text is not executed. See the [agent exchange contract](docs/AGENT_EXCHANGE.md).
+
 ## Planned capabilities
 
-- Publish compact Markdown state and test results for agents to read.
-- Process versioned, validated requests written by agents in Markdown.
 - Run project-owned test profiles and associate every result with the exact commit SHA.
 - Read pull request, review, and CI status from GitHub.
 - Push existing commits and manage pull requests when project policy allows.
@@ -73,11 +76,22 @@ dotnet run --project PushDaLimits.Cli -- project list --json
 dotnet run --project PushDaLimits.Cli -- project show my-app
 dotnet run --project PushDaLimits.Cli -- project status my-app
 dotnet run --project PushDaLimits.Cli -- project status my-app --json
+dotnet run --project PushDaLimits.Cli -- project sync my-app
 dotnet run --project PushDaLimits.Cli -- project discover --root "C:/src" --max-depth 3 --json
 dotnet run --project PushDaLimits.Cli -- project remove my-app
 ~~~
 
-Both directories must already exist. Status inspects the registered directory and resolves the actual repository root, including linked worktrees. Discovery reports candidates only; register a chosen repository explicitly with `project add`. The exchange directory may be inside the repository if you choose; later generated reports could then appear in Git status.
+Both directories must already exist. Status and `project sync` inspect the registered directory and resolve the actual repository root, including linked worktrees. Discovery reports candidates only; register a chosen repository explicitly with `project add`. The exchange directory may be inside the repository if you choose; generated exchange files will then appear in Git status unless ignored.
+
+To let an agent request a state refresh, add the explicit action permission when registering a project:
+
+~~~powershell
+dotnet run --project PushDaLimits.Cli -- project add --id my-app --name "My App" --repo "C:/src/my-app" --exchange-dir "C:/agent-exchange/my-app" --allow-agent-action refresh-state
+dotnet run --project PushDaLimits.Cli -- project process-requests my-app --json
+dotnet run --project PushDaLimits.Cli -- project request-status my-app refresh-main-001 --json
+~~~
+
+Requests are UTF-8 Markdown files in `inbox/` with a strict versioned JSON comment at the top. Only `refresh-state` is implemented in Phase 3, and the request's branch and expected commit SHA must match the current checkout. The generated `outbox/` contains concise state and operation receipts; see the [request example and full contract](docs/AGENT_EXCHANGE.md).
 
 On Windows the default configuration file is under <code>%LOCALAPPDATA%/PushDaLimits/config.json</code>. On other platforms PushDaLimits uses <code>$XDG_CONFIG_HOME/pushdalimits/config.json</code>, or <code>~/.config/pushdalimits/config.json</code> when XDG_CONFIG_HOME is unset. Set <code>PUSHDALIMITS_CONFIG_PATH</code> to use a different file, such as a temporary config in a script or test.
 
@@ -89,7 +103,7 @@ Run <code>dotnet run --project PushDaLimits.Cli</code> in a terminal to open the
 PushDaLimits.sln
 PushDaLimits.Cli/            Console menu, command parser, output, and exit codes
 PushDaLimits.Core/           Project registration, configuration model, validation, and use cases
-PushDaLimits.Infrastructure/ Atomic JSON configuration, platform paths, and Git process adapters
+PushDaLimits.Infrastructure/ Atomic JSON configuration, platform paths, Git, and exchange file adapters
 PushDaLimits.UnitTests/      xUnit v3 unit and CLI contract tests
 docs/                        Design, current state, agent contract, and roadmap
 ~~~

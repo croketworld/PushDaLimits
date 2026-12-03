@@ -5,7 +5,7 @@ namespace PushDaLimits.Cli;
 internal static class CliCommandParser
 {
     private static readonly HashSet<string> ProjectAddOptions = new(
-        ["--id", "--name", "--repo", "--exchange-dir", "--remote"],
+        ["--id", "--name", "--repo", "--exchange-dir", "--remote", "--allow-agent-action"],
         StringComparer.OrdinalIgnoreCase);
 
     public static CliParseResult Parse(IList<string> arguments)
@@ -49,6 +49,9 @@ internal static class CliCommandParser
             "REMOVE" => ParseProjectRemove(arguments),
             "STATUS" => ParseProjectStatus(arguments),
             "DISCOVER" => ParseProjectDiscover(arguments),
+            "SYNC" => ParseProjectSync(arguments),
+            "PROCESS-REQUESTS" => ParseProjectProcessRequests(arguments),
+            "REQUEST-STATUS" => ParseProjectRequestStatus(arguments),
             _ => CliParseResult.Failure($"Unknown project command '{arguments[1]}'.")
         };
     }
@@ -97,7 +100,8 @@ internal static class CliCommandParser
             Name: values["--name"],
             RepositoryPath: values["--repo"],
             ExchangeDirectory: values["--exchange-dir"],
-            RemoteName: values.GetValueOrDefault("--remote")));
+            RemoteName: values.GetValueOrDefault("--remote"),
+            AllowedAgentAction: values.GetValueOrDefault("--allow-agent-action")));
     }
 
     private static CliParseResult ParseProjectRemove(IList<string> arguments)
@@ -109,6 +113,36 @@ internal static class CliCommandParser
 
     private static CliParseResult ParseProjectStatus(IList<string> arguments) =>
         ParseProjectIdCommand(arguments, CliCommandKind.ProjectStatus, "Usage: project status <id> [--json]");
+
+    private static CliParseResult ParseProjectSync(IList<string> arguments) =>
+        ParseProjectIdCommand(arguments, CliCommandKind.ProjectSync, "Usage: project sync <id> [--json]");
+
+    private static CliParseResult ParseProjectProcessRequests(IList<string> arguments) =>
+        ParseProjectIdCommand(arguments, CliCommandKind.ProjectProcessRequests, "Usage: project process-requests <id> [--json]");
+
+    private static CliParseResult ParseProjectRequestStatus(IList<string> arguments)
+    {
+        if (arguments.Count is not (4 or 5)
+            || string.IsNullOrWhiteSpace(arguments[2])
+            || arguments[2].StartsWith("--", StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(arguments[3])
+            || arguments[3].StartsWith("--", StringComparison.Ordinal))
+        {
+            return CliParseResult.Failure("Usage: project request-status <id> <request-id> [--json]");
+        }
+
+        var json = arguments.Count == 5;
+        if (json && !Is(arguments[4], "--json"))
+        {
+            return CliParseResult.Failure("Usage: project request-status <id> <request-id> [--json]");
+        }
+
+        return CliParseResult.Success(new CliCommand(
+            CliCommandKind.ProjectRequestStatus,
+            Id: arguments[2],
+            Json: json,
+            RequestId: arguments[3]));
+    }
 
     private static CliParseResult ParseProjectDiscover(IList<string> arguments)
     {

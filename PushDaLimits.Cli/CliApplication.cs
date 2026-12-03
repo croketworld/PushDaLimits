@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PushDaLimits.Core.AgentExchange;
 using PushDaLimits.Core.Configuration;
 using PushDaLimits.Core.Git;
 using PushDaLimits.Core.Projects;
@@ -14,7 +15,8 @@ internal sealed class CliApplication(
     TextWriter output,
     TextWriter error,
     GitStatusService? gitStatusService = null,
-    IRepositoryDiscovery? repositoryDiscovery = null)
+    IRepositoryDiscovery? repositoryDiscovery = null,
+    AgentExchangeService? agentExchangeService = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -33,6 +35,7 @@ internal sealed class CliApplication(
     private readonly TextWriter _error = error;
     private readonly GitStatusService? _gitStatusService = gitStatusService;
     private readonly IRepositoryDiscovery? _repositoryDiscovery = repositoryDiscovery;
+    private readonly AgentExchangeService? _agentExchangeService = agentExchangeService;
 
     public async Task<int> RunAsync(
         IList<string> arguments,
@@ -97,6 +100,15 @@ internal sealed class CliApplication(
                 cancellationToken).ConfigureAwait(false);
             return 2;
         }
+        catch (AgentExchangeStorageException exception)
+        {
+            await WriteFailureAsync(
+                "agent_exchange.storage",
+                exception.Message,
+                command.Json,
+                cancellationToken).ConfigureAwait(false);
+            return 5;
+        }
         catch (ArgumentException exception) when (command.Kind == CliCommandKind.ProjectDiscover)
         {
             await WriteFailureAsync(
@@ -152,6 +164,15 @@ internal sealed class CliApplication(
 
             case CliCommandKind.ProjectDiscover:
                 return await DiscoverRepositoriesAsync(command, cancellationToken).ConfigureAwait(false);
+
+            case CliCommandKind.ProjectSync:
+                return await SyncProjectStateAsync(command.Id!, command.Json, cancellationToken).ConfigureAwait(false);
+
+            case CliCommandKind.ProjectProcessRequests:
+                return await ProcessAgentRequestsAsync(command.Id!, command.Json, cancellationToken).ConfigureAwait(false);
+
+            case CliCommandKind.ProjectRequestStatus:
+                return await ShowRequestStatusAsync(command.Id!, command.RequestId!, command.Json, cancellationToken).ConfigureAwait(false);
 
             default:
                 await _error.WriteLineAsync("This command is not available in scripted mode.", cancellationToken).ConfigureAwait(false);
@@ -211,6 +232,10 @@ internal sealed class CliApplication(
         await _output.WriteLineAsync($"Repository: {EscapeConsoleText(project.RepositoryPath)}", cancellationToken).ConfigureAwait(false);
         await _output.WriteLineAsync($"Agent exchange: {EscapeConsoleText(project.ExchangeDirectory)}", cancellationToken).ConfigureAwait(false);
         await _output.WriteLineAsync($"Selected remote: {EscapeConsoleText(project.RemoteName ?? "(automatic)")}", cancellationToken).ConfigureAwait(false);
+        var allowedActions = project.AllowedAgentActions is { Count: > 0 } actions
+            ? string.Join(", ", actions.Select(EscapeConsoleText))
+            : "(none)";
+        await _output.WriteLineAsync($"Allowed agent actions: {allowedActions}", cancellationToken).ConfigureAwait(false);
         return 0;
     }
 
@@ -230,7 +255,8 @@ internal sealed class CliApplication(
             command.RepositoryPath,
             command.ExchangeDirectory)
         {
-            RemoteName = command.RemoteName
+            RemoteName = command.RemoteName,
+            AllowedAgentActions = command.AllowedAgentAction is null ? [] : [command.AllowedAgentAction]
         };
         await _projectRegistry.AddAsync(project, cancellationToken).ConfigureAwait(false);
         await _output.WriteLineAsync($"Registered project '{EscapeConsoleText(project.Id)}'.", cancellationToken).ConfigureAwait(false);
@@ -349,6 +375,126 @@ internal sealed class CliApplication(
 
         return 0;
     }
+
+    private async Task<int> SyncProjectStateAsync(string projectId, bool json, CancellationToken cancellationToken)
+    {
+        var exchange = _agentExchangeService
+            ?? throw new InvalidOperationException("Agent exchange is not configured in the CLI host.");
+        var result = await exchange.SyncStateAsync(projectId, cancellationToken).ConfigureAwait(false);
+        if (result is null)
+        {
+            return await WriteProjectNotFoundAsync(projectId, json, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (json)
+        {
+            await _output.WriteLineAsync(JsonSerializer.Serialize(result.Report, JsonOptions), cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+
+        await _output.WriteLineAsync($"State report updated for '{EscapeConsoleText(projectId)}' at HEAD {result.Report.HeadSha ?? "(no commits)"}.", cancellationToken).ConfigureAwait(false);
+        await _output.WriteLineAsync($"Markdown: {EscapeConsoleText(result.MarkdownPath)}", cancellationToken).ConfigureAwait(false);
+        await _output.WriteLineAsync($"JSON: {EscapeConsoleText(result.JsonPath)}", cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+
+    private async Task<int> ProcessAgentRequestsAsync(string projectId, bool json, CancellationToken cancellationToken)
+    {
+        var exchange = _agentExchangeService
+            ?? throw new InvalidOperationException("Agent exchange is not configured in the CLI host.");
+        var result = await exchange.ProcessRequestsAsync(projectId, cancellationToken).ConfigureAwait(false);
+        if (result is null)
+        {
+            return await WriteProjectNotFoundAsync(projectId, json, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (json)
+        {
+            await _output.WriteLineAsync(JsonSerializer.Serialize(result, JsonOptions), cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+
+        if (result.Items.Count == 0)
+        {
+            await _output.WriteLineAsync("No pending agent requests.", cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (var item in result.Items)
+        {
+            var duplicate = item.IsDuplicate ? " (duplicate; original receipt returned)" : string.Empty;
+            await _output.WriteLineAsync(
+                $"{item.Receipt.Outcome}: {EscapeConsoleText(item.Receipt.RequestId ?? "(unidentified request)")} — {EscapeConsoleText(item.Receipt.Code)}: {EscapeConsoleText(item.Receipt.Message)}{duplicate}",
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (result.MorePending)
+        {
+            await _output.WriteLineAsync("The per-run request limit was reached; run process-requests again for the remaining items.", cancellationToken).ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> ShowRequestStatusAsync(
+        string projectId,
+        string requestId,
+        bool json,
+        CancellationToken cancellationToken)
+    {
+        var exchange = _agentExchangeService
+            ?? throw new InvalidOperationException("Agent exchange is not configured in the CLI host.");
+        var receipt = await exchange.GetRequestStatusAsync(projectId, requestId, cancellationToken).ConfigureAwait(false);
+        if (receipt is null)
+        {
+            if (json)
+            {
+                await WriteJsonErrorAsync(
+                    "agent_request.not_found",
+                    "No receipt was found for this request ID.",
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await _error.WriteLineAsync("No receipt was found for this request ID.", cancellationToken).ConfigureAwait(false);
+            }
+
+            return 2;
+        }
+
+        if (json)
+        {
+            await _output.WriteLineAsync(JsonSerializer.Serialize(receipt, JsonOptions), cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+
+        await _output.WriteLineAsync(
+            $"{receipt.Outcome}: {EscapeConsoleText(receipt.RequestId ?? requestId)} — {EscapeConsoleText(receipt.Code)}: {EscapeConsoleText(receipt.Message)}",
+            cancellationToken).ConfigureAwait(false);
+        await _output.WriteLineAsync($"Operation: {EscapeConsoleText(receipt.OperationId)}", cancellationToken).ConfigureAwait(false);
+        if (receipt.StateMarkdownPath is not null)
+        {
+            await _output.WriteLineAsync($"State report: {EscapeConsoleText(receipt.StateMarkdownPath)}", cancellationToken).ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> WriteProjectNotFoundAsync(string projectId, bool json, CancellationToken cancellationToken)
+    {
+        if (json)
+        {
+            await WriteJsonErrorAsync(
+                "project.not_found",
+                $"Project '{projectId}' is not registered.",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await _error.WriteLineAsync($"Project '{EscapeConsoleText(projectId)}' is not registered.", cancellationToken).ConfigureAwait(false);
+        }
+
+        return 2;
+    }
     private async Task<int> RunMenuAsync(CancellationToken cancellationToken)
     {
         StringBuilder menuHeader = new();
@@ -361,6 +507,9 @@ internal sealed class CliApplication(
             .AppendLine("4. Remove project")
             .AppendLine("5. Show Git status")
             .AppendLine("6. Discover repositories")
+            .AppendLine("7. Refresh agent state report")
+            .AppendLine("8. Process agent requests")
+            .AppendLine("9. Show request status")
             .AppendLine("0. Exit")
             .AppendLine("select an option by entering the number and pressing Enter.");
 
@@ -394,8 +543,17 @@ internal sealed class CliApplication(
                 case "6":
                     await DiscoverRepositoriesFromMenuAsync(cancellationToken).ConfigureAwait(false);
                     break;
+                case "7":
+                    await SyncProjectStateFromMenuAsync(cancellationToken).ConfigureAwait(false);
+                    break;
+                case "8":
+                    await ProcessAgentRequestsFromMenuAsync(cancellationToken).ConfigureAwait(false);
+                    break;
+                case "9":
+                    await ShowRequestStatusFromMenuAsync(cancellationToken).ConfigureAwait(false);
+                    break;
                 default:
-                    await _error.WriteLineAsync("Choose a menu option from 0 to 6.", cancellationToken).ConfigureAwait(false);
+                    await _error.WriteLineAsync("Choose a menu option from 0 to 9.", cancellationToken).ConfigureAwait(false);
                     break;
             }
         }
@@ -413,6 +571,8 @@ internal sealed class CliApplication(
 
         await _output.WriteAsync("Agent exchange directory: ", cancellationToken).ConfigureAwait(false);
         var exchangeDirectory = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+        await _output.WriteAsync("Allow agent action (refresh-state, blank for none): ", cancellationToken).ConfigureAwait(false);
+        var allowedAgentAction = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(id)
             || string.IsNullOrWhiteSpace(name)
             || string.IsNullOrWhiteSpace(repositoryPath)
@@ -428,7 +588,8 @@ internal sealed class CliApplication(
             id,
             name,
             fullRepositoryPath,
-            fullExchangePath);
+            fullExchangePath,
+            AllowedAgentAction: string.IsNullOrWhiteSpace(allowedAgentAction) ? null : allowedAgentAction);
         await AddProjectAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
@@ -486,6 +647,38 @@ internal sealed class CliApplication(
         await DiscoverRepositoriesAsync(
             new CliCommand(CliCommandKind.ProjectDiscover, RepositoryPath: root, MaxDepth: depth),
             cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task SyncProjectStateFromMenuAsync(CancellationToken cancellationToken)
+    {
+        await _output.WriteAsync("Project ID: ", cancellationToken).ConfigureAwait(false);
+        var id = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(id))
+        {
+            await SyncProjectStateAsync(id, json: false, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ProcessAgentRequestsFromMenuAsync(CancellationToken cancellationToken)
+    {
+        await _output.WriteAsync("Project ID: ", cancellationToken).ConfigureAwait(false);
+        var id = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(id))
+        {
+            await ProcessAgentRequestsAsync(id, json: false, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ShowRequestStatusFromMenuAsync(CancellationToken cancellationToken)
+    {
+        await _output.WriteAsync("Project ID: ", cancellationToken).ConfigureAwait(false);
+        var projectId = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+        await _output.WriteAsync("Request ID: ", cancellationToken).ConfigureAwait(false);
+        var requestId = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(projectId) && !string.IsNullOrWhiteSpace(requestId))
+        {
+            await ShowRequestStatusAsync(projectId, requestId, json: false, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static bool TryParseDepth(string? value, out int depth)
@@ -566,9 +759,12 @@ internal sealed class CliApplication(
           PushDaLimits [--help]
           PushDaLimits menu
           PushDaLimits config init
-          PushDaLimits project add --id <id> --name <name> --repo <path> --exchange-dir <path> [--remote <name>]
+          PushDaLimits project add --id <id> --name <name> --repo <path> --exchange-dir <path> [--remote <name>] [--allow-agent-action <action>]
           PushDaLimits project status <id> [--json]
           PushDaLimits project discover --root <path> [--max-depth <0-20>] [--json]
+          PushDaLimits project sync <id> [--json]
+          PushDaLimits project process-requests <id> [--json]
+          PushDaLimits project request-status <id> <request-id> [--json]
           PushDaLimits project list [--json]
           PushDaLimits project show <id> [--json]
           PushDaLimits project remove <id>
