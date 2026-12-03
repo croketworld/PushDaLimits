@@ -47,7 +47,7 @@ Treat the current code as a scaffold. Do not describe planned behavior as availa
 
 - [Project brief](PROJECT_BRIEF.md) — audience, goals, constraints, and product scope.
 - [Technical Design Document and TDD strategy](TDD.md) — architecture, contracts, test plan, and MCP/skills integration rules.
-- [Development roadmap](ROADMAP.md) — eleven detailed phases and acceptance gates.
+- [Development roadmap](ROADMAP.md) — twelve detailed phases and acceptance gates.
 - [Current development status](STATUS.md) — live project handoff state.
 - [Architecture overview](ARCHITECTURE.md) — components, data, failures, and trust boundaries.
 - [Agent exchange contract](AGENT_EXCHANGE.md) — Markdown request lifecycle and safety rules.
