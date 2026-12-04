@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using PushDaLimits.Core.AgentExchange;
 using PushDaLimits.Core.Git;
+using PushDaLimits.Core.TestProfiles;
 using PushDaLimits.Infrastructure.AgentExchange;
 using PushDaLimits.UnitTests.Helpers;
 
@@ -81,7 +82,7 @@ public sealed class FileAgentExchangeStoreTests
     }
 
     [Fact]
-    public async Task WritingReceiptPublishesMarkdownBeforeJsonIdempotencyIndex()
+    public async Task WritingReceiptCreatesMarkdownAndJsonLookupProjections()
     {
         using var temp = new TemporaryDirectory();
         var exchangeDirectory = temp.CreateDirectory("exchange");
@@ -108,6 +109,51 @@ public sealed class FileAgentExchangeStoreTests
         Assert.Contains("request-1", await File.ReadAllTextAsync(markdownPath, TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Equal(receipt, await store.FindReceiptAsync(exchangeDirectory, "request-1", TestContext.Current.CancellationToken));
         Assert.EndsWith(".json", jsonPath, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TestRunHistoryIsStoredByProfileShaAndRunIdWithEscapedMarkdown()
+    {
+        using var temp = new TemporaryDirectory();
+        var exchangeDirectory = temp.CreateDirectory("exchange");
+        var headSha = new string('b', 40);
+        var runId = Guid.NewGuid().ToString("N");
+        var run = new TestRunRecord(
+            TestProfileContract.ResultSchemaVersion,
+            runId,
+            "alpha",
+            "fast-tests",
+            headSha,
+            headSha,
+            false,
+            new DateTimeOffset(2026, 12, 4, 10, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 4, 10, 0, 1, TimeSpan.Zero),
+            1_000,
+            0,
+            TestProfileOutcome.Passed,
+            "result\n```\n# still process output",
+            string.Empty,
+            false,
+            null,
+            null,
+            null,
+            null);
+        var store = new FileAgentExchangeStore();
+
+        var paths = await store.WriteAsync(exchangeDirectory, run, TestContext.Current.CancellationToken);
+
+        Assert.Equal($"outbox/tests/fast-tests/{headSha}/{runId}.md", paths.MarkdownPath);
+        Assert.Equal($"outbox/tests/fast-tests/{headSha}/{runId}.json", paths.JsonPath);
+        var markdownPath = System.IO.Path.Combine(exchangeDirectory, paths.MarkdownPath.Replace('/', System.IO.Path.DirectorySeparatorChar));
+        var jsonPath = System.IO.Path.Combine(exchangeDirectory, paths.JsonPath.Replace('/', System.IO.Path.DirectorySeparatorChar));
+        var markdown = await File.ReadAllTextAsync(markdownPath, TestContext.Current.CancellationToken);
+        Assert.Contains("Tested HEAD:", markdown, StringComparison.Ordinal);
+        Assert.Contains("````", markdown, StringComparison.Ordinal);
+        Assert.Contains("# still process output", markdown, StringComparison.Ordinal);
+        using var json = JsonDocument.Parse(await File.ReadAllTextAsync(jsonPath, TestContext.Current.CancellationToken));
+        Assert.Equal(headSha, json.RootElement.GetProperty("testedHeadSha").GetString());
+        Assert.Equal("passed", json.RootElement.GetProperty("outcome").GetString());
+        Assert.Equal(paths.MarkdownPath, json.RootElement.GetProperty("markdownPath").GetString());
     }
 
     [Fact]

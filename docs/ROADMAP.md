@@ -2,7 +2,7 @@
 
 **Roadmap owner:** CroketWorld<br>
 **Updated:** 2026-12-04<br>
-**Current phase:** Phase 4 — Test profiles and result history<br>
+**Current phase:** Phase 5 — GitHub read-only integration<br>
 **Publication:** Local commits only during this work; the owner will push to origin.
 
 ## How to use this roadmap
@@ -19,7 +19,7 @@ Each code phase follows the red / green / refactor cycle in [TDD.md](TDD.md). Do
 | 1 | Application foundation | Core, project registry, CLI/menu shell, validated config | Complete |
 | 2 | Local Git state | Reliable repo, branch, dirty, upstream, and ahead/behind snapshots | Complete |
 | 3 | Agent exchange and Markdown state | Versioned inbox, reports, validation, idempotent processing | Complete |
-| 4 | Test profiles and result history | Safe configured tests tied to exact commit SHA | Planned |
+| 4 | Test profiles and result history | Safe configured tests tied to exact commit SHA | Complete |
 | 5 | GitHub read-only | PR, review, and checks snapshots with auth/rate-limit handling | Planned |
 | 6 | Controlled GitHub writes | Existing-commit push and PR create/update under policy | Planned |
 | 7 | Automation and operational menu | Watch/queue/locking and complete non-interactive workflows | Planned |
@@ -186,7 +186,9 @@ The project owner can configure a profile, invoke it by name interactively or th
 
 ### Documentation and commit
 
-Update config schema, test profile examples, README, TDD test runner, STATUS, INDEX, and policy notes. Commit locally: feat: run configured test profiles.
+Updated the profile configuration contract, v1/v2 agent exchange contract, README examples, TDD, architecture, status, and index. Added the harmless `PushDaLimits.TestProcess` executable to exercise real process behavior without running project-provided commands from a request.
+
+Phase gate: Release rebuild passed with **0 warnings and 0 errors**; **130 tests passed**; manual CLI smoke passed for profile add/list, direct execution, SHA-bound reports, and a schema v2 request. Format verification, documentation mirror check, and local commit are recorded in STATUS.md.
 
 ## Phase 5 — GitHub read-only integration
 

@@ -1,5 +1,6 @@
 using PushDaLimits.Core.Git;
 using PushDaLimits.Core.Projects;
+using PushDaLimits.Core.TestProfiles;
 
 namespace PushDaLimits.Core.AgentExchange;
 
@@ -7,12 +8,14 @@ public sealed class AgentExchangeService(
     ProjectRegistry projectRegistry,
     GitStatusService gitStatusService,
     IAgentExchangeStore exchangeStore,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    TestProfileService? testProfileService = null)
 {
     private readonly ProjectRegistry _projectRegistry = projectRegistry ?? throw new ArgumentNullException(nameof(projectRegistry));
     private readonly GitStatusService _gitStatusService = gitStatusService ?? throw new ArgumentNullException(nameof(gitStatusService));
     private readonly IAgentExchangeStore _exchangeStore = exchangeStore ?? throw new ArgumentNullException(nameof(exchangeStore));
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TestProfileService? _testProfileService = testProfileService;
 
     public async Task<AgentStateSyncResult?> SyncStateAsync(
         string projectId,
@@ -184,7 +187,12 @@ public sealed class AgentExchangeService(
                 startedAt);
         }
 
-        if (!string.Equals(request.Action, "refresh-state", StringComparison.Ordinal))
+        var refreshState = request.SchemaVersion == AgentExchangeContract.RequestSchemaVersionV1
+            && string.Equals(request.Action, "refresh-state", StringComparison.Ordinal);
+        var runTestProfile = request.SchemaVersion == AgentExchangeContract.RequestSchemaVersionV2
+            && string.Equals(request.Action, TestProfileContract.AgentRequestAction, StringComparison.Ordinal)
+            && request.Profile is not null;
+        if (!refreshState && !runTestProfile)
         {
             return CreateReceipt(
                 claim,
@@ -240,6 +248,61 @@ public sealed class AgentExchangeService(
                 snapshot.HeadSha);
         }
 
+        if (runTestProfile)
+        {
+            if (_testProfileService is null)
+            {
+                return CreateReceipt(
+                    claim,
+                    project.Id,
+                    request.RequestId,
+                    AgentRequestOutcome.Rejected,
+                    "request.action.unsupported",
+                    "Test profile execution is not configured in this host.",
+                    startedAt,
+                    snapshot.HeadSha);
+            }
+
+            TestRunRecord result;
+            try
+            {
+                result = await _testProfileService.RunForRequestAsync(
+                    project,
+                    request.Profile!,
+                    request.Branch,
+                    request.ExpectedHeadSha,
+                    claim.Token,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (TestProfileOperationException exception)
+            {
+                return CreateReceipt(
+                    claim,
+                    project.Id,
+                    request.RequestId,
+                    AgentRequestOutcome.Rejected,
+                    exception.Code,
+                    exception.Message,
+                    startedAt,
+                    snapshot.HeadSha);
+            }
+
+            var passed = result.Outcome == TestProfileOutcome.Passed && !result.IsStale;
+            var runOutcome = passed ? AgentRequestOutcome.Completed : AgentRequestOutcome.Failed;
+            var outcomeName = GetOutcomeName(result.Outcome);
+            var resultCode = result.IsStale ? "test.result.stale" : $"test.result.{outcomeName}";
+            var resultMessage = $"Test profile '{result.ProfileId}' finished with {outcomeName}; report: {result.MarkdownPath}";
+            return CreateReceipt(
+                claim,
+                project.Id,
+                request.RequestId,
+                runOutcome,
+                resultCode,
+                resultMessage,
+                startedAt,
+                result.TestedHeadSha);
+        }
+
         var report = AgentStateReport.From(status);
         var paths = await _exchangeStore
             .WriteStateReportAsync(project.ExchangeDirectory, report, cancellationToken)
@@ -281,6 +344,16 @@ public sealed class AgentExchangeService(
             headSha,
             stateMarkdownPath,
             stateJsonPath);
+
+    private static string GetOutcomeName(TestProfileOutcome outcome) => outcome switch
+    {
+        TestProfileOutcome.Passed => "passed",
+        TestProfileOutcome.Failed => "failed",
+        TestProfileOutcome.TimedOut => "timedout",
+        TestProfileOutcome.Cancelled => "cancelled",
+        TestProfileOutcome.StartFailed => "startfailed",
+        _ => "unknown"
+    };
 
     private static string GitErrorToken(GitFailureKind kind) => kind switch
     {

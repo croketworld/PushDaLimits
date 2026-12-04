@@ -19,6 +19,22 @@ public sealed class AgentRequestParserTests
         Assert.Equal("fixture-v1-001", request.RequestId);
         Assert.Equal("alpha", request.ProjectId);
         Assert.Equal("refresh-state", request.Action);
+        Assert.Null(request.Profile);
+    }
+
+    [Fact]
+    public void VersionTwoCompatibilityFixtureParses()
+    {
+        var fixturePath = System.IO.Path.Combine(
+            AppContext.BaseDirectory,
+            "AgentExchange",
+            "Fixtures",
+            "request-v2-test-profile.md");
+        var request = AgentRequestParser.Parse(File.ReadAllBytes(fixturePath));
+
+        Assert.Equal(2, request.SchemaVersion);
+        Assert.Equal("run-test-profile", request.Action);
+        Assert.Equal("fast-tests", request.Profile);
     }
 
     [Fact]
@@ -35,10 +51,38 @@ public sealed class AgentRequestParserTests
         Assert.Equal("main", request.Branch);
         Assert.Equal(new string('a', 40), request.ExpectedHeadSha);
         Assert.Equal(TimeSpan.Zero, request.CreatedAtUtc.Offset);
+        Assert.Null(request.Profile);
+    }
+
+    [Fact]
+    public void ParsesVersionTwoTestProfileRequestWithoutChangingVersionOneContract()
+    {
+        const string request = """
+            <!-- pushdalimits-request:v2
+            {
+              "schemaVersion": 2,
+              "requestId": "test-main-001",
+              "projectId": "alpha",
+              "action": "run-test-profile",
+              "profile": "fast-tests",
+              "branch": "main",
+              "expectedHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "createdAtUtc": "2026-12-04T10:00:00Z"
+            }
+            -->
+
+            Run the configured profile only.
+            """;
+
+        var parsed = AgentRequestParser.Parse(Encoding.UTF8.GetBytes(request));
+
+        Assert.Equal(2, parsed.SchemaVersion);
+        Assert.Equal("run-test-profile", parsed.Action);
+        Assert.Equal("fast-tests", parsed.Profile);
     }
 
     [Theory]
-    [InlineData("\"schemaVersion\": 2,", "request.version.unsupported")]
+    [InlineData("\"schemaVersion\": 3,", "request.version.unsupported")]
     [InlineData("\"schemaVersion\": 1,\n  \"requestId\": \"req-001\",", "request.field.duplicate")]
     [InlineData("\"unexpected\": true,", "request.field.unknown")]
     [InlineData("\"action\": [", "request.json.invalid")]
@@ -79,6 +123,40 @@ public sealed class AgentRequestParserTests
             () => AgentRequestParser.Parse(Encoding.UTF8.GetBytes(Envelope(string.Join("," + Environment.NewLine, fields)))));
 
         Assert.Equal(expectedCode, exception.Code);
+    }
+
+    [Fact]
+    public void RejectsVersionTwoRequestWithoutProfileOrWithWrongAction()
+    {
+        const string withoutProfile = """
+            <!-- pushdalimits-request:v2
+            {"schemaVersion":2,"requestId":"req-001","projectId":"alpha","action":"run-test-profile","branch":"main","expectedHeadSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","createdAtUtc":"2026-12-04T10:00:00Z"}
+            -->
+            """;
+        const string wrongAction = """
+            <!-- pushdalimits-request:v2
+            {"schemaVersion":2,"requestId":"req-001","projectId":"alpha","action":"refresh-state","profile":"fast-tests","branch":"main","expectedHeadSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","createdAtUtc":"2026-12-04T10:00:00Z"}
+            -->
+            """;
+
+        var missingProfile = Assert.Throws<AgentRequestParseException>(
+            () => AgentRequestParser.Parse(Encoding.UTF8.GetBytes(withoutProfile)));
+        var invalidAction = Assert.Throws<AgentRequestParseException>(
+            () => AgentRequestParser.Parse(Encoding.UTF8.GetBytes(wrongAction)));
+
+        Assert.Equal("request.field.missing", missingProfile.Code);
+        Assert.Equal("request.action.version.invalid", invalidAction.Code);
+    }
+
+    [Fact]
+    public void RunTestProfileActionRequiresVersionTwoEnvelope()
+    {
+        var request = Request("\"action\": \"run-test-profile\",");
+
+        var exception = Assert.Throws<AgentRequestParseException>(
+            () => AgentRequestParser.Parse(Encoding.UTF8.GetBytes(request)));
+
+        Assert.Equal("request.action.version.invalid", exception.Code);
     }
 
     [Fact]

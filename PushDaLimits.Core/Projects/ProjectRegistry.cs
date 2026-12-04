@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
+using PushDaLimits.Core.AgentExchange;
 using PushDaLimits.Core.Configuration;
+using PushDaLimits.Core.TestProfiles;
 
 namespace PushDaLimits.Core.Projects;
 
@@ -78,6 +80,108 @@ public sealed class ProjectRegistry : IDisposable
 
             ValidateOrThrow(updated);
             await _configurationStore.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<bool> UpsertTestProfileAsync(
+        string projectId,
+        TestProfileRegistration profile,
+        bool allowAgentRequest,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentNullException.ThrowIfNull(profile);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var configuration = await LoadValidatedAsync(cancellationToken).ConfigureAwait(false);
+            var projects = configuration.Projects.ToList();
+            var projectIndex = projects.FindIndex(project =>
+                string.Equals(project.Id, projectId, StringComparison.OrdinalIgnoreCase));
+            if (projectIndex < 0)
+            {
+                return false;
+            }
+
+            var project = projects[projectIndex];
+            var profiles = project.TestProfiles?.ToList() ?? [];
+            var profileIndex = profiles.FindIndex(existing =>
+                string.Equals(existing.Id, profile.Id, StringComparison.OrdinalIgnoreCase));
+            if (profileIndex < 0)
+            {
+                profiles.Add(profile);
+            }
+            else
+            {
+                profiles[profileIndex] = profile;
+            }
+
+            var actions = project.AllowedAgentActions?.ToList() ?? [];
+            if (allowAgentRequest && !actions.Contains(TestProfileContract.AgentRequestAction, StringComparer.Ordinal))
+            {
+                actions.Add(TestProfileContract.AgentRequestAction);
+            }
+
+            projects[projectIndex] = project with
+            {
+                TestProfiles = profiles,
+                AllowedAgentActions = actions
+            };
+            var updated = configuration with
+            {
+                Projects = new Collection<ProjectRegistration>(projects)
+            };
+
+            ValidateOrThrow(updated);
+            await _configurationStore.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<bool> RemoveTestProfileAsync(
+        string projectId,
+        string profileId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var configuration = await LoadValidatedAsync(cancellationToken).ConfigureAwait(false);
+            var projects = configuration.Projects.ToList();
+            var projectIndex = projects.FindIndex(project =>
+                string.Equals(project.Id, projectId, StringComparison.OrdinalIgnoreCase));
+            if (projectIndex < 0)
+            {
+                return false;
+            }
+
+            var project = projects[projectIndex];
+            var profiles = project.TestProfiles?.ToList() ?? [];
+            var removed = profiles.RemoveAll(profile =>
+                string.Equals(profile.Id, profileId, StringComparison.OrdinalIgnoreCase));
+            if (removed == 0)
+            {
+                return false;
+            }
+
+            projects[projectIndex] = project with { TestProfiles = profiles };
+            var updated = configuration with
+            {
+                Projects = new Collection<ProjectRegistration>(projects)
+            };
+            ValidateOrThrow(updated);
+            await _configurationStore.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
+            return true;
         }
         finally
         {

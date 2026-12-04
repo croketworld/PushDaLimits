@@ -1,3 +1,5 @@
+using PushDaLimits.Core.TestProfiles;
+
 namespace PushDaLimits.Core.Configuration;
 
 public sealed record ProjectRegistration(
@@ -11,4 +13,6 @@ public sealed record ProjectRegistration(
     public string? DefaultBranch { get; init; }
 
     public IReadOnlyList<string>? AllowedAgentActions { get; init; } = [];
+
+    public IReadOnlyList<TestProfileRegistration>? TestProfiles { get; init; } = [];
 }

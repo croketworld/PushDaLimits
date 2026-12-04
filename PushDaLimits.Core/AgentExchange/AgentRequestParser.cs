@@ -1,13 +1,14 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using PushDaLimits.Core.TestProfiles;
 
 namespace PushDaLimits.Core.AgentExchange;
 
 public static class AgentRequestParser
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
-    private static readonly HashSet<string> SupportedFields = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> VersionOneFields = new(StringComparer.Ordinal)
     {
         "schemaVersion",
         "requestId",
@@ -16,6 +17,10 @@ public static class AgentRequestParser
         "branch",
         "expectedHeadSha",
         "createdAtUtc"
+    };
+    private static readonly HashSet<string> VersionTwoFields = new(VersionOneFields, StringComparer.Ordinal)
+    {
+        "profile"
     };
 
     private static readonly JsonDocumentOptions JsonOptions = new()
@@ -54,7 +59,7 @@ public static class AgentRequestParser
             markdown = markdown[1..];
         }
 
-        var (json, context) = ExtractEnvelope(markdown);
+        var (headerVersion, json, context) = ExtractEnvelope(markdown);
         if (context.Contains(AgentExchangeContract.RequestMarkerPrefix, StringComparison.Ordinal))
         {
             throw new AgentRequestParseException(
@@ -94,20 +99,32 @@ public static class AgentRequestParser
                         "The request metadata contains a duplicate field.");
                 }
 
-                if (!SupportedFields.Contains(property.Name))
-                {
-                    throw new AgentRequestParseException(
-                        "request.field.unknown",
-                        $"Request metadata field '{property.Name}' is not supported by schema version {AgentExchangeContract.CurrentSchemaVersion}.");
-                }
             }
 
             var schemaVersion = GetInteger(fields, "schemaVersion");
-            if (schemaVersion != AgentExchangeContract.CurrentSchemaVersion)
+            if (schemaVersion is not (AgentExchangeContract.RequestSchemaVersionV1 or AgentExchangeContract.RequestSchemaVersionV2))
             {
                 throw new AgentRequestParseException(
                     "request.version.unsupported",
                     $"Request schema version {schemaVersion} is not supported.");
+            }
+
+            if (schemaVersion != headerVersion)
+            {
+                throw new AgentRequestParseException(
+                    "request.version.mismatch",
+                    "The request header version does not match schemaVersion.");
+            }
+
+            var supportedFields = schemaVersion == AgentExchangeContract.RequestSchemaVersionV1
+                ? VersionOneFields
+                : VersionTwoFields;
+            var unknownField = fields.Keys.FirstOrDefault(field => !supportedFields.Contains(field));
+            if (unknownField is not null)
+            {
+                throw new AgentRequestParseException(
+                    "request.field.unknown",
+                    $"Request metadata field '{unknownField}' is not supported by schema version {schemaVersion}.");
             }
 
             var requestId = GetString(fields, "requestId");
@@ -132,6 +149,33 @@ public static class AgentRequestParser
                 throw new AgentRequestParseException(
                     "request.action.invalid",
                     "The request action must use lowercase ASCII letters and hyphens.");
+            }
+
+            if (schemaVersion == AgentExchangeContract.RequestSchemaVersionV1
+                && string.Equals(action, TestProfileContract.AgentRequestAction, StringComparison.Ordinal))
+            {
+                throw new AgentRequestParseException(
+                    "request.action.version.invalid",
+                    "The run-test-profile action requires request schema version 2.");
+            }
+
+            string? profile = null;
+            if (schemaVersion == AgentExchangeContract.RequestSchemaVersionV2)
+            {
+                profile = GetString(fields, "profile");
+                if (!IsValidProfileId(profile))
+                {
+                    throw new AgentRequestParseException(
+                        "request.profile.invalid",
+                        "The profile field must be a valid registered test profile ID.");
+                }
+
+                if (!string.Equals(action, TestProfileContract.AgentRequestAction, StringComparison.Ordinal))
+                {
+                    throw new AgentRequestParseException(
+                        "request.action.version.invalid",
+                        "Schema version 2 supports only the run-test-profile action.");
+                }
             }
 
             var branch = GetString(fields, "branch");
@@ -170,7 +214,8 @@ public static class AgentRequestParser
                 action,
                 branch,
                 expectedHeadSha,
-                createdAtUtc);
+                createdAtUtc,
+                profile);
         }
     }
 
@@ -188,29 +233,38 @@ public static class AgentRequestParser
             || character is '.' or '_' or '-');
     }
 
-    private static (string Json, string Context) ExtractEnvelope(string markdown)
+    private static (int Version, string Json, string Context) ExtractEnvelope(string markdown)
     {
-        if (!markdown.StartsWith(AgentExchangeContract.RequestHeader, StringComparison.Ordinal))
+        if (!markdown.StartsWith(AgentExchangeContract.RequestHeaderPrefix, StringComparison.Ordinal))
         {
             throw new AgentRequestParseException(
                 "request.header.invalid",
-                "The request must start with an HTML comment using the pushdalimits-request:v1 header.");
+                "The request must start with a supported pushdalimits-request version header.");
         }
 
-        var afterMarker = markdown.AsSpan(AgentExchangeContract.RequestHeader.Length);
+        var markerEnd = markdown.IndexOf(
+            '\n',
+            AgentExchangeContract.RequestHeaderPrefix.Length,
+            StringComparison.Ordinal);
+        if (markerEnd < 0)
+        {
+            throw InvalidHeader();
+        }
+
+        var versionText = markdown[AgentExchangeContract.RequestHeaderPrefix.Length..markerEnd].TrimEnd('\r');
+        if (!int.TryParse(versionText, NumberStyles.None, CultureInfo.InvariantCulture, out var headerVersion))
+        {
+            throw InvalidHeader();
+        }
+
+        var afterMarker = markdown.AsSpan(markerEnd);
         if (!afterMarker.StartsWith("\n", StringComparison.Ordinal)
             && !afterMarker.StartsWith("\r\n", StringComparison.Ordinal))
         {
             throw InvalidHeader();
         }
 
-        var lineEnd = markdown.IndexOf('\n', AgentExchangeContract.RequestHeader.Length, StringComparison.Ordinal);
-        if (lineEnd < 0)
-        {
-            throw InvalidHeader();
-        }
-
-        var jsonStart = lineEnd + 1;
+        var jsonStart = markerEnd + 1;
         var closeStart = markdown.IndexOf("\n-->", jsonStart, StringComparison.Ordinal);
         if (closeStart < 0)
         {
@@ -231,7 +285,7 @@ public static class AgentRequestParser
             afterHeader++;
         }
 
-        return (markdown[jsonStart..jsonEnd], markdown[afterHeader..]);
+        return (headerVersion, markdown[jsonStart..jsonEnd], markdown[afterHeader..]);
     }
 
     private static string GetString(Dictionary<string, JsonElement> fields, string name)
@@ -290,6 +344,11 @@ public static class AgentRequestParser
         return (char.IsAsciiLetterLower(value[0]) || char.IsAsciiDigit(value[0]))
             && value.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-');
     }
+
+    private static bool IsValidProfileId(string value) =>
+        value.Length is >= 1 and <= 63
+        && (char.IsAsciiLetterLower(value[0]) || char.IsAsciiDigit(value[0]))
+        && value.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-');
 
     private static bool IsValidSha(string value) =>
         value.Length is 40 or 64 && value.All(Uri.IsHexDigit);

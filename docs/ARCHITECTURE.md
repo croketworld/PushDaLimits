@@ -1,6 +1,6 @@
 # Architecture overview
 
-**Status:** Phases 1–3 implemented; GitHub, test profiles, MCP, and agent installers remain planned<br>
+**Status:** Phases 1–4 implemented; GitHub, MCP, and agent installers remain planned<br>
 **Updated:** 2026-12-04
 
 ## Design shape
@@ -15,12 +15,12 @@ The intended layout is:
 |---|---|
 | PushDaLimits.Cli | Console menu, command parsing, output formatting, and process exit codes. |
 | PushDaLimits.Core | Use cases, domain models, validation, policy decisions, and interfaces. |
-| PushDaLimits.Infrastructure | Git process adapter, configuration and agent-exchange file stores; future GitHub API adapter, test runner, and operation history. |
+| PushDaLimits.Infrastructure | Git and test process adapters, configuration and agent-exchange file stores; future GitHub API adapter and operation history. |
 | PushDaLimits.Mcp | Future MCP transport adapter over Core; added after the CLI application is operational. |
 | PushDaLimits.UnitTests | xUnit v3/VSTest unit and CLI contract tests. |
 | tests/PushDaLimits.IntegrationTests | Temporary repositories, local process behavior, and mocked HTTP/API boundaries. |
 
-The current solution includes CLI, Core, Infrastructure, and UnitTests projects. Phase 3's exchange service is in Core, and its filesystem adapter is in Infrastructure. Later projects are introduced as their responsibilities become active, rather than as empty placeholders.
+The current solution includes CLI, Core, Infrastructure, UnitTests, and the harmless TestProcess helper used to exercise child-process behavior. Agent exchange and test profile use cases live in Core; process and filesystem adapters live in Infrastructure. Later projects are introduced as their responsibilities become active, rather than as empty placeholders.
 
 ## Dependency direction
 
@@ -44,7 +44,7 @@ A shared operation registry maps both interfaces to the same use cases. This kee
 
 Core owns operations such as registering a project, reading its state, generating a report, validating an agent request, running a configured test profile, and authorizing an allowed GitHub operation. `AgentExchangeService` resolves a registered project, serializes exchange work, validates the request against project policy and the current Git branch/SHA, and builds state and receipt models.
 
-Use cases return structured results. Phase 2's `GitStatusService` resolves a registered project and calls the Git inspection port; the CLI renders the same result as human-readable output or JSON. Interface adapters decide how to render results as a table, Markdown, JSON, or MCP output.
+Use cases return structured results. `TestProfileService` resolves a configured profile, requires a committed HEAD and clean working tree, and ties the run to the observed SHA. It verifies repository state again after the process and marks the result stale if the checkout changed or could not be inspected. Direct CLI runs acquire the per-project exchange lock; request processing reuses its existing lock. Interface adapters render results as console text, Markdown, JSON, or future MCP output.
 
 ### Git adapter
 
@@ -66,7 +66,9 @@ The exact .NET API library and auth flow are to be selected by an ADR before the
 - The action allowlist is empty by default, including when a legacy version 1 registration omits the field.
 - Credentials are not stored in ordinary project configuration.
 - Operation history stores IDs, timestamps, state transitions, commit SHAs, durations, and report references; it excludes secret values and unbounded raw output.
-- The exchange directory contains the agent-facing Markdown and request queue. Phase 3 manages `inbox`, `processing`, `done`, `failed`, `outbox/state`, and `outbox/operations`. Claims and report projections use bounded files, contained paths, atomic moves/writes, and a cross-process project lock.
+- A project may define up to 100 test profiles. Each stores a fixed executable, separate argument list, project-relative working directory, timeout, output cap, and inherited-environment allowlist.
+- The exchange directory contains the agent-facing Markdown and request queue. It manages `inbox`, `processing`, `done`, `failed`, `outbox/state`, `outbox/operations`, and `outbox/tests/<profile>/<sha>/`. Claims and report projections use bounded files, contained paths, atomic moves/writes, and a cross-process project lock.
+- Test output is bounded per stream. Environment values copied to the child are redacted before results are persisted.
 - The repository report copy is not the authoritative database.
 
 Use an atomic file-write pattern for reports and request status transitions. Add SQLite only if durable queue behavior or concurrent projects make JSON configuration and append-only operation records insufficient; document that choice in an ADR.
@@ -96,7 +98,7 @@ Never summarize a test as passing if it was run against a different commit than 
 
 ## Interfaces
 
-The CLI command surface is versioned by documented behavior. Commands return structured success/failure results and stable exit codes. JSON output is designed for scripts and MCP consumers; Markdown is for people and agent context. Phase 3 implements `project sync`, `project process-requests`, and `project request-status`. Its only agent action, `refresh-state`, reads local Git state and writes exchange reports; it does not call GitHub or mutate the repository.
+The CLI command surface is versioned by documented behavior. Commands return structured success/failure results and stable exit codes. JSON output is designed for scripts and MCP consumers; Markdown is for people and agent context. `project profile add/list/remove` and `project test` configure and run local profiles, and menu option 10 runs a configured profile. Agent request schema v1 supports `refresh-state`; schema v2 supports `run-test-profile` with a profile ID only. Both actions use project policy, branch, and expected SHA checks. Neither action calls GitHub; `refresh-state` is read-only, while a test profile can execute locally configured code.
 
 The MCP server is a separate host that composes the same Core services. Local stdio is the first transport candidate. The server exposes a deliberately small set of typed tools and selected resources, never a generic arbitrary-command tool.
 
@@ -116,7 +118,7 @@ Portable Agent Skills are packaged separately from the .NET MCP process. Skills 
 - Repository content and agent-written Markdown are untrusted input.
 - Project configuration is local policy and must be validated before use.
 - Git output and GitHub API data are external data; sanitize them before rendering Markdown.
-- Test execution runs code from the repository and therefore uses the user's normal trust boundary. It is an explicit configured profile, not an arbitrary command supplied by an agent.
+- Test execution runs code from the repository and therefore uses the user's normal trust boundary. It requires a clean checkout and is an explicit configured profile, not an arbitrary command supplied by an agent. The runner disables shell execution, enforces timeout/output bounds, limits inherited environment variables, and redacts their values.
 - MCP tools are capabilities. Mutating tools must be clearly named, narrowly typed, and checked by policy on every call.
 - Credentials and full environment dumps must never enter logs, reports, or MCP responses.
 

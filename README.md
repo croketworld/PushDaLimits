@@ -9,7 +9,7 @@
   <a href="https://dotnet.microsoft.com/"><img alt=".NET 11" src="https://img.shields.io/badge/.NET-11.0-512BD4"></a>
 </p>
 
-> **Early development:** Phase 3 is complete. PushDaLimits can inspect registered local Git repositories, publish compact Markdown/JSON state, and process allowlisted `refresh-state` requests from an agent exchange directory. GitHub integration and the MCP server are still planned.
+> **Early development:** Phases 1–4 are complete. PushDaLimits can inspect registered local Git repositories, publish compact Markdown/JSON state, run configured test profiles against a clean commit, and process allowlisted state-refresh and test requests. GitHub integration and the MCP server are still planned.
 
 ## What is PushDaLimits?
 
@@ -29,16 +29,18 @@ Agents will create commits in the local repository. PushDaLimits will detect tho
 - Select a preferred project remote with `--remote` when registering a project.
 - Publish an atomic local state snapshot as Markdown and JSON with `project sync`.
 - Process strict, versioned Markdown request files with `project process-requests`, and inspect durable receipts with `project request-status`.
-- Explicitly allow the implemented `refresh-state` action per project; projects default to no agent actions.
+- Configure named test profiles with separate executable/arguments, a project-relative working directory, timeout, output cap, and inherited-environment allowlist.
+- Run profiles from the CLI or menu. Store Markdown/JSON results under the profile ID and exact tested commit SHA; mark runs stale if the repository changes during execution.
+- Process request schema v1 `refresh-state` and schema v2 `run-test-profile` requests. Agents select only a configured profile; they cannot provide executable paths or arguments.
+- Explicitly allow agent actions per project; projects default to no agent actions.
 
 Unregistering a project removes only its registration. It leaves repository and exchange files untouched.
 Status is read-only and compares against the last locally cached upstream ref. It never fetches, so the remote's current freshness is unknown. A missing tracking ref is reported explicitly.
 
-The Phase 3 request action only reads local Git state and writes exchange reports. It does not mutate the repository or call GitHub. Request Markdown is treated as untrusted input; context text is not executed. See the [agent exchange contract](docs/AGENT_EXCHANGE.md).
+The `refresh-state` action only reads local Git state and writes exchange reports. `run-test-profile` runs a locally configured process without a shell, only when the working tree is clean, and ties the outcome to the verified HEAD. Both actions are scoped to a registered project and explicit allowlist. Request Markdown is untrusted input; context text is never executed. Test profiles can run repository code under the user's trust boundary. See the [agent exchange contract](docs/AGENT_EXCHANGE.md) and [configuration guide](docs/CONFIGURATION.md).
 
 ## Planned capabilities
 
-- Run project-owned test profiles and associate every result with the exact commit SHA.
 - Read pull request, review, and CI status from GitHub.
 - Push existing commits and manage pull requests when project policy allows.
 - Provide the same operations through a local MCP server after the core CLI and menu are operational.
@@ -77,13 +79,16 @@ dotnet run --project PushDaLimits.Cli -- project show my-app
 dotnet run --project PushDaLimits.Cli -- project status my-app
 dotnet run --project PushDaLimits.Cli -- project status my-app --json
 dotnet run --project PushDaLimits.Cli -- project sync my-app
+dotnet run --project PushDaLimits.Cli -- project profile add my-app --id unit-tests --executable dotnet --working-directory . --timeout-seconds 900 --max-output-chars 65536 --arg test --arg MyApp.sln --arg --configuration --arg Release --env PATH --env DOTNET_ROOT --allow-request
+dotnet run --project PushDaLimits.Cli -- project profile list my-app
+dotnet run --project PushDaLimits.Cli -- project test my-app unit-tests --json
 dotnet run --project PushDaLimits.Cli -- project discover --root "C:/src" --max-depth 3 --json
 dotnet run --project PushDaLimits.Cli -- project remove my-app
 ~~~
 
 Both directories must already exist. Status and `project sync` inspect the registered directory and resolve the actual repository root, including linked worktrees. Discovery reports candidates only; register a chosen repository explicitly with `project add`. The exchange directory may be inside the repository if you choose; generated exchange files will then appear in Git status unless ignored.
 
-To let an agent request a state refresh, add the explicit action permission when registering a project:
+To let an agent request a state refresh, add the explicit action permission when registering a project. For a test profile, use `project profile add ... --allow-request`; this adds only the `run-test-profile` permission. Both permissions can be granted independently.
 
 ~~~powershell
 dotnet run --project PushDaLimits.Cli -- project add --id my-app --name "My App" --repo "C:/src/my-app" --exchange-dir "C:/agent-exchange/my-app" --allow-agent-action refresh-state
@@ -91,7 +96,7 @@ dotnet run --project PushDaLimits.Cli -- project process-requests my-app --json
 dotnet run --project PushDaLimits.Cli -- project request-status my-app refresh-main-001 --json
 ~~~
 
-Requests are UTF-8 Markdown files in `inbox/` with a strict versioned JSON comment at the top. Only `refresh-state` is implemented in Phase 3, and the request's branch and expected commit SHA must match the current checkout. The generated `outbox/` contains concise state and operation receipts; see the [request example and full contract](docs/AGENT_EXCHANGE.md).
+Requests are UTF-8 Markdown files in `inbox/` with a strict versioned JSON comment at the top. Schema v1 supports `refresh-state`; schema v2 adds `run-test-profile` with a configured `profile` ID. Each request's branch and expected commit SHA must match the current checkout. Test profiles also require a clean working tree. Test reports are saved under `outbox/tests/<profile>/<sha>/`; the exchange directory also contains concise state and operation receipts. See the [request example and full contract](docs/AGENT_EXCHANGE.md).
 
 On Windows the default configuration file is under <code>%LOCALAPPDATA%/PushDaLimits/config.json</code>. On other platforms PushDaLimits uses <code>$XDG_CONFIG_HOME/pushdalimits/config.json</code>, or <code>~/.config/pushdalimits/config.json</code> when XDG_CONFIG_HOME is unset. Set <code>PUSHDALIMITS_CONFIG_PATH</code> to use a different file, such as a temporary config in a script or test.
 
@@ -105,6 +110,7 @@ PushDaLimits.Cli/            Console menu, command parser, output, and exit code
 PushDaLimits.Core/           Project registration, configuration model, validation, and use cases
 PushDaLimits.Infrastructure/ Atomic JSON configuration, platform paths, Git, and exchange file adapters
 PushDaLimits.UnitTests/      xUnit v3 unit and CLI contract tests
+PushDaLimits.TestProcess/    Harmless process fixture used by the automated tests
 docs/                        Design, current state, agent contract, and roadmap
 ~~~
 

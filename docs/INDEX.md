@@ -5,7 +5,7 @@
 **Project:** PushDaLimits<br>
 **Purpose:** Local Git/GitHub workflow coordination for AI coding agents<br>
 **License:** MIT<br>
-**Status:** Phase 3 complete; Phase 4 — Test profiles and result history is next<br>
+**Status:** Phases 1–4 complete; Phase 5 — GitHub read-only integration is next<br>
 **Last reviewed:** 2026-12-04
 
 ## Current state at a glance
@@ -15,11 +15,12 @@
 - Phase 2 adds local Git status snapshots, ahead/behind comparison against cached tracking refs, and bounded repository discovery.
 - A deep Phase 2 audit fixed CLI dispatch/output regressions, a discovery-budget bug, and all 442 `latest-all` analyzer warnings; see [Phase 2 audit](PHASE2_AUDIT.md).
 - Phase 3 adds a strict Markdown/JSON request envelope, explicit per-project `refresh-state` allowlisting, atomic state projections, recoverable/idempotent request processing, durable receipts, CLI commands, and menu actions.
-- The interactive menu and scripted CLI share the same application services. `project sync`, `project process-requests`, and `project request-status` are available in human and JSON modes.
-- Git status does not fetch. Test profiles, GitHub integration, MCP server, and Agent Skills installers are still planned.
-- Phases 0–3 are committed locally on `dev`. This agent creates local commits only and does not push.
+- Phase 4 adds project-owned test profiles, bounded process execution without a shell, SHA-scoped Markdown/JSON results, and schema v2 `run-test-profile` requests while preserving v1 `refresh-state`.
+- The interactive menu and scripted CLI share application services. The CLI manages profiles; both CLI and menu can run them. `project sync`, `project process-requests`, and `project request-status` remain available.
+- Test profiles require a clean checkout, receive only allowlisted inherited environment variables, and mark results stale if repository state changes. Git status still does not fetch.
+- GitHub integration is next. MCP and Agent Skills remain planned after core operational functionality. All phases through 4 are committed locally on `dev`; this agent creates local commits only and does not push.
 
-Current functionality includes project configuration, read-only local Git inspection, compact Markdown/JSON state reports, and validated `refresh-state` exchange requests. Do not describe later roadmap capabilities as available.
+Current functionality includes project configuration, read-only local Git inspection, compact Markdown/JSON state reports, validated v1/v2 agent requests, and named test profiles. GitHub operations, MCP tools, and Agent Skills are not implemented yet.
 
 ## Handoff instructions for any contributor or agent
 
@@ -41,8 +42,8 @@ Current functionality includes project configuration, read-only local Git inspec
 | 3 | ROADMAP.md | Phase boundaries, dependencies, acceptance gates, and expected commits. |
 | 4 | TDD.md | Technical structure, behavior contracts, security, and test-first rules. |
 | 5 | ARCHITECTURE.md | System components and dependency boundaries. |
-| 6 | CONFIGURATION.md | Version 1 user configuration shape and CLI operations. |
-| 7 | AGENT_EXCHANGE.md | Implemented v1 Markdown request/report contract and safety rules. |
+| 6 | CONFIGURATION.md | Version 1 user configuration shape, test profiles, and CLI operations. |
+| 7 | AGENT_EXCHANGE.md | Implemented v1/v2 Markdown request/report contract and safety rules. |
 | 8 | DECISIONS.md | Decisions that should not be silently reversed. |
 | 9 | PROJECT_BRIEF.md | Product goals, scope, non-goals, and success measures. |
 
@@ -55,8 +56,8 @@ Current functionality includes project configuration, read-only local Git inspec
 - [Current development status](STATUS.md) — live project handoff state.
 - [Phase 2 deep audit](PHASE2_AUDIT.md) — defects found, fixes, analyzer cleanup, tests, and audit handoff.
 - [Architecture overview](ARCHITECTURE.md) — components, data, failures, and trust boundaries.
-- [Configuration contract](CONFIGURATION.md) — implemented JSON schema, path validation, and CLI examples.
-- [Agent exchange contract](AGENT_EXCHANGE.md) — implemented v1 Markdown request lifecycle and safety rules.
+- [Configuration contract](CONFIGURATION.md) — implemented JSON schema, profile validation, and CLI examples.
+- [Agent exchange contract](AGENT_EXCHANGE.md) — implemented v1/v2 Markdown request lifecycle and safety rules.
 - [Architecture decisions](DECISIONS.md) — accepted choices and consequences.
 
 At repository root:
@@ -69,6 +70,7 @@ At repository root:
 - PushDaLimits.Core contains models, validation, and application services.
 - PushDaLimits.Infrastructure contains local configuration, Git process, and agent-exchange file adapters.
 - PushDaLimits.UnitTests contains xUnit v3/VSTest unit and CLI contract tests.
+- PushDaLimits.TestProcess is a harmless child-process fixture for timeout, cancellation, argument, and output tests.
 - `project status <id> [--json]` reports local Git state; `project sync`, `project process-requests`, and `project request-status` use the configured agent exchange; `project discover` lists bounded repository candidates without registering them.
 
 ## Project principles

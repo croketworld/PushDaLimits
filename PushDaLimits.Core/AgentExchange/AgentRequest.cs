@@ -7,4 +7,5 @@ public sealed record AgentRequest(
     string Action,
     string Branch,
     string ExpectedHeadSha,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    string? Profile = null);

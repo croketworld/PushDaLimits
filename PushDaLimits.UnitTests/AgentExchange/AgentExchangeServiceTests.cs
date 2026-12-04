@@ -4,6 +4,7 @@ using PushDaLimits.Core.AgentExchange;
 using PushDaLimits.Core.Configuration;
 using PushDaLimits.Core.Git;
 using PushDaLimits.Core.Projects;
+using PushDaLimits.Core.TestProfiles;
 using PushDaLimits.Infrastructure.AgentExchange;
 using PushDaLimits.Infrastructure.Configuration;
 using PushDaLimits.Infrastructure.Git;
@@ -141,6 +142,31 @@ public sealed class AgentExchangeServiceTests
     }
 
     [Fact]
+    public async Task VersionTwoRequestRunsOnlyTheConfiguredAllowlistedProfileAndStoresShaBoundResult()
+    {
+        using var fixture = await TestFixture.CreateAsync(allowRunTestProfile: true);
+        await WriteRequestAsync(
+            fixture.ExchangeDirectory,
+            ProfileRequest("test-run-v2", fixture.HeadSha),
+            "The body cannot change the executable or arguments.");
+
+        var batch = await fixture.Service.ProcessRequestsAsync("alpha", TestContext.Current.CancellationToken);
+
+        Assert.NotNull(batch);
+        var receipt = Assert.Single(batch.Items).Receipt;
+        Assert.Equal(AgentRequestOutcome.Completed, receipt.Outcome);
+        Assert.Equal("test.result.passed", receipt.Code);
+        Assert.Contains("outbox/tests/fast-tests/", receipt.Message, StringComparison.Ordinal);
+        var markdownPath = Assert.Single(Directory.GetFiles(
+            System.IO.Path.Combine(fixture.ExchangeDirectory, "outbox", "tests"),
+            "*.md",
+            SearchOption.AllDirectories));
+        var markdown = await File.ReadAllTextAsync(markdownPath, TestContext.Current.CancellationToken);
+        Assert.Contains(fixture.HeadSha, markdown, StringComparison.Ordinal);
+        Assert.Empty(GitTestRepository.RunAt(fixture.Repository.Root, "status", "--porcelain"));
+    }
+
+    [Fact]
     public async Task StateSyncWorksWithExchangeDirectoryInsideRepository()
     {
         using var fixture = await TestFixture.CreateAsync(exchangeInsideRepository: true);
@@ -201,6 +227,22 @@ public sealed class AgentExchangeServiceTests
         return $"<!-- pushdalimits-request:v1{Environment.NewLine}{metadata}{Environment.NewLine}-->{Environment.NewLine}";
     }
 
+    private static string ProfileRequest(string requestId, string sha)
+    {
+        var metadata = JsonSerializer.Serialize(new
+        {
+            schemaVersion = 2,
+            requestId,
+            projectId = "alpha",
+            action = TestProfileContract.AgentRequestAction,
+            profile = "fast-tests",
+            branch = "main",
+            expectedHeadSha = sha,
+            createdAtUtc = "2026-12-04T10:00:00Z"
+        }, RequestJsonOptions);
+        return $"<!-- pushdalimits-request:v2{Environment.NewLine}{metadata}{Environment.NewLine}-->{Environment.NewLine}";
+    }
+
     private sealed class TestFixture : IDisposable
     {
         private readonly ProjectRegistry _registry;
@@ -233,7 +275,8 @@ public sealed class AgentExchangeServiceTests
 
         public static async Task<TestFixture> CreateAsync(
             bool exchangeInsideRepository = false,
-            bool allowRefreshState = true)
+            bool allowRefreshState = true,
+            bool allowRunTestProfile = false)
         {
             var repository = new GitTestRepository();
             repository.CreateFile("readme.txt", "initial\n");
@@ -245,21 +288,64 @@ public sealed class AgentExchangeServiceTests
             var registry = new ProjectRegistry(
                 new JsonAppConfigurationStore(System.IO.Path.Combine(repository.WorkspaceRoot, "config.json")));
             await registry.InitializeAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+            var allowedActions = new List<string>();
+            if (allowRefreshState)
+            {
+                allowedActions.Add("refresh-state");
+            }
+
+            if (allowRunTestProfile)
+            {
+                allowedActions.Add(TestProfileContract.AgentRequestAction);
+            }
+
+            var profile = new TestProfileRegistration("fast-tests", "dotnet", ["test"], ".", 30, ["PATH"]);
             await registry.AddAsync(
                 new ProjectRegistration("alpha", "Alpha", repository.Root, exchangeDirectory)
                 {
-                    AllowedAgentActions = allowRefreshState ? ["refresh-state"] : []
+                    AllowedAgentActions = allowedActions,
+                    TestProfiles = allowRunTestProfile ? [profile] : []
                 },
                 TestContext.Current.CancellationToken).ConfigureAwait(false);
             var status = new GitStatusService(registry, new GitRepositoryInspector(new GitCommandRunner()));
             var store = new FileAgentExchangeStore();
-            return new TestFixture(repository, exchangeDirectory, registry, store, new AgentExchangeService(registry, status, store), headSha);
+            var runner = new FakeTestProfileRunner();
+            var testProfiles = new TestProfileService(registry, status, runner, store, store);
+            return new TestFixture(
+                repository,
+                exchangeDirectory,
+                registry,
+                store,
+                new AgentExchangeService(registry, status, store, testProfileService: testProfiles),
+                headSha);
         }
 
         public void Dispose()
         {
             _registry.Dispose();
             Repository.Dispose();
+        }
+    }
+
+    private sealed class FakeTestProfileRunner : ITestProfileRunner
+    {
+        public Task<TestProfileExecution> RunAsync(
+            TestProfileRegistration profile,
+            string workingDirectory,
+            CancellationToken cancellationToken = default)
+        {
+            var now = DateTimeOffset.UtcNow;
+            return Task.FromResult(new TestProfileExecution(
+                now,
+                now.AddMilliseconds(10),
+                10,
+                0,
+                TestProfileOutcome.Passed,
+                "passed",
+                string.Empty,
+                false,
+                null,
+                null));
         }
     }
 }

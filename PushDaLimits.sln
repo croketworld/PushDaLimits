@@ -11,6 +11,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PushDaLimits.Core", "PushDa
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PushDaLimits.Infrastructure", "PushDaLimits.Infrastructure\PushDaLimits.Infrastructure.csproj", "{38A3D37F-3BFB-4AD6-B11B-5F435EFF4FD3}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PushDaLimits.TestProcess", "PushDaLimits.TestProcess\PushDaLimits.TestProcess.csproj", "{5C2BB6D0-C2D6-480C-AC75-0204E7888617}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -69,6 +71,18 @@ Global
 		{38A3D37F-3BFB-4AD6-B11B-5F435EFF4FD3}.Release|x64.Build.0 = Release|Any CPU
 		{38A3D37F-3BFB-4AD6-B11B-5F435EFF4FD3}.Release|x86.ActiveCfg = Release|Any CPU
 		{38A3D37F-3BFB-4AD6-B11B-5F435EFF4FD3}.Release|x86.Build.0 = Release|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Debug|x64.Build.0 = Debug|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Debug|x86.Build.0 = Debug|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Release|x64.ActiveCfg = Release|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Release|x64.Build.0 = Release|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Release|x86.ActiveCfg = Release|Any CPU
+		{5C2BB6D0-C2D6-480C-AC75-0204E7888617}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

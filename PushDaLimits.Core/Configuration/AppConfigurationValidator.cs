@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using PushDaLimits.Core.TestProfiles;
 
 namespace PushDaLimits.Core.Configuration;
 
@@ -10,6 +11,11 @@ public static class AppConfigurationValidator
 
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly StringComparison PathComparison =
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    private static readonly Regex EnvironmentVariablePattern = new(
+        "^[A-Za-z_][A-Za-z0-9_]*$",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static ConfigurationValidationResult Validate(AppConfiguration configuration)
     {
@@ -53,6 +59,7 @@ public static class AppConfigurationValidator
 
             var repositoryPath = ResolveExistingDirectory(project.RepositoryPath, "repository", project.Id, issues);
             var exchangePath = ResolveExistingDirectory(project.ExchangeDirectory, "exchange", project.Id, issues);
+            ValidateTestProfiles(project, repositoryPath, issues);
 
             if (repositoryPath is not null && !repositories.Add(repositoryPath))
             {
@@ -147,6 +154,180 @@ public static class AppConfigurationValidator
                     "project.agent-action.duplicate",
                     $"Project '{projectId}' contains a duplicate agent action."));
             }
+        }
+    }
+
+    private static void ValidateTestProfiles(
+        ProjectRegistration project,
+        string? repositoryPath,
+        List<ConfigurationIssue> issues)
+    {
+        var profiles = project.TestProfiles;
+        if (profiles is null)
+        {
+            issues.Add(new ConfigurationIssue("test-profile.list.missing", $"Project '{project.Id}' must contain a test profile list."));
+            return;
+        }
+
+        if (profiles.Count > 100)
+        {
+            issues.Add(new ConfigurationIssue("test-profile.count.exceeded", $"Project '{project.Id}' cannot define more than 100 test profiles."));
+        }
+
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var profile in profiles)
+        {
+            if (profile is null)
+            {
+                issues.Add(new ConfigurationIssue("test-profile.entry.missing", $"Project '{project.Id}' contains an empty test profile."));
+                continue;
+            }
+
+            ValidateTestProfileId(profile, project.Id, ids, issues);
+            ValidateTestExecutable(profile, project.Id, issues);
+            ValidateTestArguments(profile, project.Id, issues);
+            ValidateTestWorkingDirectory(profile, project.Id, repositoryPath, issues);
+            ValidateTestTimeout(profile, project.Id, issues);
+            ValidateTestOutputLimit(profile, project.Id, issues);
+            ValidateTestEnvironment(profile, project.Id, issues);
+        }
+    }
+
+    private static void ValidateTestProfileId(
+        TestProfileRegistration profile,
+        string projectId,
+        HashSet<string> ids,
+        List<ConfigurationIssue> issues)
+    {
+        if (string.IsNullOrEmpty(profile.Id)
+            || profile.Id.Length > 63
+            || !(char.IsAsciiLetterLower(profile.Id[0]) || char.IsAsciiDigit(profile.Id[0]))
+            || profile.Id.Any(character => !(char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-')))
+        {
+            issues.Add(new ConfigurationIssue("test-profile.id.invalid", $"Project '{projectId}' contains an invalid test profile ID."));
+            return;
+        }
+
+        if (!ids.Add(profile.Id))
+        {
+            issues.Add(new ConfigurationIssue("test-profile.id.duplicate", $"Project '{projectId}' contains duplicate test profile IDs."));
+        }
+    }
+
+    private static void ValidateTestExecutable(TestProfileRegistration profile, string projectId, List<ConfigurationIssue> issues)
+    {
+        if (string.IsNullOrWhiteSpace(profile.Executable)
+            || profile.Executable.Length > 2_048
+            || profile.Executable.Any(char.IsControl))
+        {
+            issues.Add(new ConfigurationIssue("test-profile.executable.invalid", $"Project '{projectId}' contains a test profile with an invalid executable."));
+        }
+    }
+
+    private static void ValidateTestArguments(TestProfileRegistration profile, string projectId, List<ConfigurationIssue> issues)
+    {
+        if (profile.Arguments is null
+            || profile.Arguments.Count > TestProfileRegistration.MaximumArguments
+            || profile.Arguments.Any(argument => argument is null || argument.Length > 8_192 || argument.Any(char.IsControl)))
+        {
+            issues.Add(new ConfigurationIssue("test-profile.arguments.invalid", $"Project '{projectId}' contains invalid test profile arguments."));
+        }
+    }
+
+    private static void ValidateTestWorkingDirectory(
+        TestProfileRegistration profile,
+        string projectId,
+        string? repositoryPath,
+        List<ConfigurationIssue> issues)
+    {
+        if (string.IsNullOrWhiteSpace(profile.WorkingDirectory)
+            || profile.WorkingDirectory.Length > 512
+            || profile.WorkingDirectory.Any(char.IsControl)
+            || Path.IsPathRooted(profile.WorkingDirectory)
+            || HasParentSegment(profile.WorkingDirectory)
+            || repositoryPath is null)
+        {
+            issues.Add(new ConfigurationIssue("test-profile.working-directory.invalid", $"Project '{projectId}' contains an invalid project-relative test working directory."));
+            return;
+        }
+
+        try
+        {
+            var fullPath = Path.GetFullPath(profile.WorkingDirectory, repositoryPath);
+            var prefix = Path.TrimEndingDirectorySeparator(repositoryPath) + Path.DirectorySeparatorChar;
+            var isRepositoryRoot = PathComparer.Equals(Path.TrimEndingDirectorySeparator(fullPath), Path.TrimEndingDirectorySeparator(repositoryPath));
+            if ((!isRepositoryRoot && !fullPath.StartsWith(prefix, PathComparison)) || !Directory.Exists(fullPath) || HasReparsePointInPath(repositoryPath, fullPath))
+            {
+                issues.Add(new ConfigurationIssue("test-profile.working-directory.invalid", $"Project '{projectId}' test working directories must exist inside the registered repository and cannot traverse reparse points."));
+            }
+        }
+        catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            issues.Add(new ConfigurationIssue("test-profile.working-directory.invalid", $"Project '{projectId}' contains an invalid project-relative test working directory."));
+        }
+    }
+
+    private static void ValidateTestTimeout(TestProfileRegistration profile, string projectId, List<ConfigurationIssue> issues)
+    {
+        if (profile.TimeoutSeconds is < 1 or > TestProfileRegistration.MaximumTimeoutSeconds)
+        {
+            issues.Add(new ConfigurationIssue("test-profile.timeout.invalid", $"Project '{projectId}' test profile timeouts must be from 1 to {TestProfileRegistration.MaximumTimeoutSeconds} seconds."));
+        }
+    }
+
+    private static void ValidateTestOutputLimit(TestProfileRegistration profile, string projectId, List<ConfigurationIssue> issues)
+    {
+        if (profile.MaximumOutputCharacters is < TestProfileRegistration.MinimumMaximumOutputCharacters or > TestProfileRegistration.MaximumMaximumOutputCharacters)
+        {
+            issues.Add(new ConfigurationIssue("test-profile.output-limit.invalid", $"Project '{projectId}' test output limits must be from {TestProfileRegistration.MinimumMaximumOutputCharacters} to {TestProfileRegistration.MaximumMaximumOutputCharacters} characters per stream."));
+        }
+    }
+
+    private static void ValidateTestEnvironment(TestProfileRegistration profile, string projectId, List<ConfigurationIssue> issues)
+    {
+        if (profile.AllowedEnvironmentVariables is null
+            || profile.AllowedEnvironmentVariables.Count > TestProfileRegistration.MaximumEnvironmentVariables)
+        {
+            issues.Add(new ConfigurationIssue("test-profile.environment.invalid", $"Project '{projectId}' contains an invalid environment variable allowlist."));
+            return;
+        }
+
+        var names = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var name in profile.AllowedEnvironmentVariables)
+        {
+            if (string.IsNullOrEmpty(name) || !EnvironmentVariablePattern.IsMatch(name))
+            {
+                issues.Add(new ConfigurationIssue("test-profile.environment.invalid", $"Project '{projectId}' contains an invalid environment variable name."));
+            }
+            else if (!names.Add(name))
+            {
+                issues.Add(new ConfigurationIssue("test-profile.environment.duplicate", $"Project '{projectId}' contains a duplicate environment variable name."));
+            }
+        }
+    }
+
+    private static bool HasParentSegment(string path) =>
+        path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries)
+            .Any(segment => segment == "..");
+
+    private static bool HasReparsePointInPath(string root, string path)
+    {
+        var current = Path.TrimEndingDirectorySeparator(path);
+        var normalizedRoot = Path.TrimEndingDirectorySeparator(root);
+        while (true)
+        {
+            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+            {
+                return true;
+            }
+
+            if (PathComparer.Equals(current, normalizedRoot))
+            {
+                return false;
+            }
+
+            current = Directory.GetParent(current)?.FullName
+                ?? throw new IOException("The test working directory path is not inside the repository.");
         }
     }
 

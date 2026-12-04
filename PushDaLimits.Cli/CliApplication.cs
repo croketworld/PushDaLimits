@@ -5,6 +5,7 @@ using PushDaLimits.Core.AgentExchange;
 using PushDaLimits.Core.Configuration;
 using PushDaLimits.Core.Git;
 using PushDaLimits.Core.Projects;
+using PushDaLimits.Core.TestProfiles;
 using PushDaLimits.Infrastructure.Configuration;
 
 namespace PushDaLimits.Cli;
@@ -16,7 +17,8 @@ internal sealed class CliApplication(
     TextWriter error,
     GitStatusService? gitStatusService = null,
     IRepositoryDiscovery? repositoryDiscovery = null,
-    AgentExchangeService? agentExchangeService = null)
+    AgentExchangeService? agentExchangeService = null,
+    TestProfileService? testProfileService = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -36,6 +38,7 @@ internal sealed class CliApplication(
     private readonly GitStatusService? _gitStatusService = gitStatusService;
     private readonly IRepositoryDiscovery? _repositoryDiscovery = repositoryDiscovery;
     private readonly AgentExchangeService? _agentExchangeService = agentExchangeService;
+    private readonly TestProfileService? _testProfileService = testProfileService;
 
     public async Task<int> RunAsync(
         IList<string> arguments,
@@ -109,6 +112,11 @@ internal sealed class CliApplication(
                 cancellationToken).ConfigureAwait(false);
             return 5;
         }
+        catch (TestProfileOperationException exception)
+        {
+            await WriteFailureAsync(exception.Code, exception.Message, command.Json, cancellationToken).ConfigureAwait(false);
+            return exception.Code == "test.profile.not_found" ? 2 : 3;
+        }
         catch (ArgumentException exception) when (command.Kind == CliCommandKind.ProjectDiscover)
         {
             await WriteFailureAsync(
@@ -173,6 +181,18 @@ internal sealed class CliApplication(
 
             case CliCommandKind.ProjectRequestStatus:
                 return await ShowRequestStatusAsync(command.Id!, command.RequestId!, command.Json, cancellationToken).ConfigureAwait(false);
+
+            case CliCommandKind.ProjectProfileList:
+                return await ListTestProfilesAsync(command.Id!, command.Json, cancellationToken).ConfigureAwait(false);
+
+            case CliCommandKind.ProjectProfileAdd:
+                return await AddTestProfileAsync(command, cancellationToken).ConfigureAwait(false);
+
+            case CliCommandKind.ProjectProfileRemove:
+                return await RemoveTestProfileAsync(command.Id!, command.ProfileId!, command.Json, cancellationToken).ConfigureAwait(false);
+
+            case CliCommandKind.ProjectTest:
+                return await RunTestProfileAsync(command.Id!, command.ProfileId!, command.Json, cancellationToken).ConfigureAwait(false);
 
             default:
                 await _error.WriteLineAsync("This command is not available in scripted mode.", cancellationToken).ConfigureAwait(false);
@@ -479,6 +499,146 @@ internal sealed class CliApplication(
         return 0;
     }
 
+    private async Task<int> ListTestProfilesAsync(string projectId, bool json, CancellationToken cancellationToken)
+    {
+        var project = await _projectRegistry.FindAsync(projectId, cancellationToken).ConfigureAwait(false);
+        if (project is null)
+        {
+            return await WriteProjectNotFoundAsync(projectId, json, cancellationToken).ConfigureAwait(false);
+        }
+
+        var profiles = project.TestProfiles ?? [];
+        if (json)
+        {
+            await _output.WriteLineAsync(JsonSerializer.Serialize(profiles, JsonOptions), cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+
+        if (profiles.Count == 0)
+        {
+            await _output.WriteLineAsync("No test profiles are configured.", cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+
+        await _output.WriteLineAsync("ID\tEXECUTABLE\tWORKING DIRECTORY\tTIMEOUT (s)", cancellationToken).ConfigureAwait(false);
+        foreach (var profile in profiles)
+        {
+            await _output.WriteLineAsync(
+                $"{EscapeConsoleText(profile.Id)}\t{EscapeConsoleText(profile.Executable)}\t{EscapeConsoleText(profile.WorkingDirectory)}\t{profile.TimeoutSeconds}",
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> AddTestProfileAsync(CliCommand command, CancellationToken cancellationToken)
+    {
+        var profile = new TestProfileRegistration(
+            command.ProfileId!,
+            command.Executable!,
+            command.ProfileArguments ?? [],
+            command.WorkingDirectory!,
+            command.TimeoutSeconds,
+            command.AllowedEnvironmentVariables ?? [])
+        {
+            MaximumOutputCharacters = command.MaximumOutputCharacters
+        };
+        var saved = await _projectRegistry.UpsertTestProfileAsync(
+            command.Id!,
+            profile,
+            command.AllowAgentRequest,
+            cancellationToken).ConfigureAwait(false);
+        if (!saved)
+        {
+            return await WriteProjectNotFoundAsync(command.Id!, command.Json, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (command.Json)
+        {
+            await _output.WriteLineAsync(JsonSerializer.Serialize(profile, JsonOptions), cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+
+        var requestPermission = command.AllowAgentRequest ? "Agent requests are enabled." : "Agent requests remain disabled.";
+        await _output.WriteLineAsync(
+            $"Saved test profile '{EscapeConsoleText(profile.Id)}' for '{EscapeConsoleText(command.Id!)}'. {requestPermission}",
+            cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+
+    private async Task<int> RemoveTestProfileAsync(
+        string projectId,
+        string profileId,
+        bool json,
+        CancellationToken cancellationToken)
+    {
+        if (await _projectRegistry.RemoveTestProfileAsync(projectId, profileId, cancellationToken).ConfigureAwait(false))
+        {
+            if (json)
+            {
+                await _output.WriteLineAsync(JsonSerializer.Serialize(new { projectId, profileId, removed = true }, JsonOptions), cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await _output.WriteLineAsync($"Removed test profile '{EscapeConsoleText(profileId)}' from '{EscapeConsoleText(projectId)}'.", cancellationToken).ConfigureAwait(false);
+            }
+
+            return 0;
+        }
+
+        var project = await _projectRegistry.FindAsync(projectId, cancellationToken).ConfigureAwait(false);
+        if (project is null)
+        {
+            return await WriteProjectNotFoundAsync(projectId, json, cancellationToken).ConfigureAwait(false);
+        }
+
+        await WriteFailureAsync(
+            "test.profile.not_found",
+            $"Test profile '{profileId}' is not configured for project '{projectId}'.",
+            json,
+            cancellationToken).ConfigureAwait(false);
+        return 2;
+    }
+
+    private async Task<int> RunTestProfileAsync(
+        string projectId,
+        string profileId,
+        bool json,
+        CancellationToken cancellationToken)
+    {
+        var service = _testProfileService
+            ?? throw new InvalidOperationException("Test profile execution is not configured in the CLI host.");
+        var result = await service.RunAsync(projectId, profileId, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (result is null)
+        {
+            return await WriteProjectNotFoundAsync(projectId, json, cancellationToken).ConfigureAwait(false);
+        }
+
+        var writeToken = result.Outcome == TestProfileOutcome.Cancelled ? CancellationToken.None : cancellationToken;
+        if (json)
+        {
+            await _output.WriteLineAsync(JsonSerializer.Serialize(result, JsonOptions), writeToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await _output.WriteLineAsync(
+                $"{result.Outcome}: {EscapeConsoleText(result.ProjectId)}/{EscapeConsoleText(result.ProfileId)} on {result.TestedHeadSha}",
+                writeToken).ConfigureAwait(false);
+            await _output.WriteLineAsync(
+                $"Duration: {result.DurationMilliseconds} ms; stale: {result.IsStale}; exit code: {result.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(none)"}",
+                writeToken).ConfigureAwait(false);
+            await _output.WriteLineAsync($"Markdown: {EscapeConsoleText(result.MarkdownPath!)}", writeToken).ConfigureAwait(false);
+            await _output.WriteLineAsync($"JSON: {EscapeConsoleText(result.JsonPath!)}", writeToken).ConfigureAwait(false);
+        }
+
+        return result.Outcome switch
+        {
+            TestProfileOutcome.Passed when !result.IsStale => 0,
+            TestProfileOutcome.Cancelled => 130,
+            _ => 3
+        };
+    }
+
     private async Task<int> WriteProjectNotFoundAsync(string projectId, bool json, CancellationToken cancellationToken)
     {
         if (json)
@@ -510,6 +670,7 @@ internal sealed class CliApplication(
             .AppendLine("7. Refresh agent state report")
             .AppendLine("8. Process agent requests")
             .AppendLine("9. Show request status")
+            .AppendLine("10. Run configured test profile")
             .AppendLine("0. Exit")
             .AppendLine("select an option by entering the number and pressing Enter.");
 
@@ -552,8 +713,11 @@ internal sealed class CliApplication(
                 case "9":
                     await ShowRequestStatusFromMenuAsync(cancellationToken).ConfigureAwait(false);
                     break;
+                case "10":
+                    await RunTestProfileFromMenuAsync(cancellationToken).ConfigureAwait(false);
+                    break;
                 default:
-                    await _error.WriteLineAsync("Choose a menu option from 0 to 9.", cancellationToken).ConfigureAwait(false);
+                    await _error.WriteLineAsync("Choose a menu option from 0 to 10.", cancellationToken).ConfigureAwait(false);
                     break;
             }
         }
@@ -681,6 +845,40 @@ internal sealed class CliApplication(
         }
     }
 
+    private async Task RunTestProfileFromMenuAsync(CancellationToken cancellationToken)
+    {
+        await _output.WriteAsync("Project ID: ", cancellationToken).ConfigureAwait(false);
+        var projectId = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(projectId))
+        {
+            return;
+        }
+
+        var project = await _projectRegistry.FindAsync(projectId, cancellationToken).ConfigureAwait(false);
+        if (project is null)
+        {
+            await WriteProjectNotFoundAsync(projectId, json: false, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var profiles = project.TestProfiles ?? [];
+        if (profiles.Count == 0)
+        {
+            await _output.WriteLineAsync("No test profiles are configured for this project.", cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await _output.WriteLineAsync(
+            $"Available profiles: {string.Join(", ", profiles.Select(profile => EscapeConsoleText(profile.Id)))}",
+            cancellationToken).ConfigureAwait(false);
+        await _output.WriteAsync("Profile ID: ", cancellationToken).ConfigureAwait(false);
+        var profileId = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(profileId))
+        {
+            await RunTestProfileAsync(projectId, profileId, json: false, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static bool TryParseDepth(string? value, out int depth)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -765,6 +963,10 @@ internal sealed class CliApplication(
           PushDaLimits project sync <id> [--json]
           PushDaLimits project process-requests <id> [--json]
           PushDaLimits project request-status <id> <request-id> [--json]
+          PushDaLimits project profile list <project-id> [--json]
+          PushDaLimits project profile add <project-id> --id <profile-id> --executable <path-or-name> --working-directory <relative-path> --timeout-seconds <1-21600> [--max-output-chars <1024-1048576>] [--arg <value>] [--env <name>] [--allow-request] [--json]
+          PushDaLimits project profile remove <project-id> <profile-id> [--json]
+          PushDaLimits project test <project-id> <profile-id> [--json]
           PushDaLimits project list [--json]
           PushDaLimits project show <id> [--json]
           PushDaLimits project remove <id>

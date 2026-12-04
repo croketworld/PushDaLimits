@@ -1,6 +1,6 @@
 # Contributing to PushDaLimits
 
-Thank you for helping improve PushDaLimits. The repository is public and MIT licensed. The current implementation covers project configuration and read-only local Git inspection; check the roadmap before assuming later features are available.
+Thank you for helping improve PushDaLimits. The repository is public and MIT licensed. The current implementation covers project configuration, local Git inspection, agent exchange requests, and configured test profiles; GitHub integration, MCP, and Agent Skills remain planned. Check the roadmap before assuming later features are available.
 
 ## Start here
 

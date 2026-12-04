@@ -1,13 +1,13 @@
 # Development status
 
 **Last updated:** 2026-12-04<br>
-**Current phase:** Phase 3 complete; Phase 4 — Test profiles and result history is next<br>
+**Current phase:** Phases 1–4 complete; Phase 5 — GitHub read-only integration is next<br>
 **Active branch:** `dev` (local)<br>
 **Publication:** Local commits only; do not push. The repository owner publishes to origin.
 
 ## Current product state
 
-PushDaLimits is a public MIT-licensed .NET 11 console application. It has a Visual Studio solution with CLI, Core, Infrastructure, and xUnit test projects. The app supports project registration, read-only local Git inspection and bounded repository discovery, compact state reports, and a strict local Markdown exchange for the read-only `refresh-state` action. It does not yet run configured test profiles, call GitHub, publish branches, manage pull requests, or expose MCP tools/Agent Skills.
+PushDaLimits is a public MIT-licensed .NET 11 console application. It has a Visual Studio solution with CLI, Core, Infrastructure, xUnit tests, and a harmless test-process helper. The app supports project registration, read-only local Git inspection and bounded repository discovery, compact state reports, v1/v2 Markdown agent requests, and project-owned test profiles. GitHub operations, publishing branches, pull request management, MCP tools, and Agent Skills are not implemented yet.
 
 The solution targets `net11.0` and keeps `AnalysisLevel=latest-all`. Agents may create commits in a project repository; PushDaLimits never creates or rewrites project commits.
 
@@ -40,14 +40,24 @@ The solution targets `net11.0` and keeps `AnalysisLevel=latest-all`. Agents may 
 - Added parser fixtures; service, storage, policy, config compatibility, and CLI/menu tests. Requests with malformed content or stale state leave project Git data untouched.
 - Phase boundary commit: `feat: add agent exchange protocol` on the local `dev` branch.
 
+### Phase 4 — Test profiles and result history
+
+- Added project-owned profiles with separate executable/arguments, repository-relative working directory, timeout, bounded output, and inherited-environment allowlist. Existing config v1 registrations without profiles remain valid.
+- Added CLI commands to add/list/remove profiles and run them, plus menu support to run a configured profile. Test execution uses argument lists with shell execution disabled.
+- A profile requires a committed HEAD and clean working tree. Output is bounded per stream, inherited environment values are redacted, and Markdown/JSON results are stored under `outbox/tests/<profile>/<tested-sha>/<run-id>.md` and `.json`.
+- The service verifies repository state after execution and marks results stale if HEAD changes or a clean state cannot be confirmed.
+- Added strict request schema v2 for `run-test-profile`, which names a configured profile only. Schema v1 `refresh-state` remains supported; both actions require explicit project permission, matching branch, and expected SHA.
+- Added a harmless child-process helper and coverage for process success/failure, timeout/cancellation/start failure, large output, special arguments, environment redaction, stale state, v1/v2 compatibility, storage, policy, CLI, and menu.
+- Phase boundary commit: `feat: run configured test profiles` on local `dev`.
+
 ## Verification
 
 - .NET SDK 11.0.100 is available in the development environment.
 - Full Release rebuild: `dotnet build PushDaLimits.sln -t:Rebuild -c Release --no-restore --disable-build-servers -m:1 -v:minimal` — **0 warnings, 0 errors**.
-- Full Release test suite: **101 passed, 0 failed, 0 skipped**.
+- Full Release test suite: **130 passed, 0 failed, 0 skipped**.
 - Whitespace format verification: `dotnet format whitespace PushDaLimits.sln --verify-no-changes --no-restore -v minimal` — passed.
 - `git diff --check` — passed.
-- Manual CLI smoke on a disposable Git repository: config init, project registration with explicit permission, v1 request processing, state Markdown/JSON generation, and request status lookup — passed.
+- Manual CLI smoke on a disposable Git repository: profile add/list, direct process execution with a spaced argument, SHA-bound Markdown/JSON result, and v2 `run-test-profile` request — passed.
 - Repository `docs/` and the configured external documentation mirror were synchronized and SHA-256 checked for every Markdown file.
 - No GitHub API calls, live credentials, pushes, or mutations to a real project repository were used.
 
@@ -64,21 +74,26 @@ project discover --root <path> [--max-depth 0-20] [--json]
 project sync <id> [--json]
 project process-requests <id> [--json]
 project request-status <id> <request-id> [--json]
+project profile add <project-id> --id <profile-id> --executable <path-or-name> --working-directory <relative-path> --timeout-seconds <1-21600> [--arg <value>] [--env <name>] [--allow-request]
+project profile list <project-id> [--json]
+project profile remove <project-id> <profile-id> [--json]
+project test <project-id> <profile-id> [--json]
 ~~~
 
 Request-level rejection/failure results are written as receipts inside a successful `process-requests` batch response. Exit code 5 indicates an agent-exchange storage or lock failure; exit code 130 indicates cancellation.
 
 ## Current limitations and deferred work
 
-- The only supported agent request action is read-only `refresh-state`. Test and GitHub actions remain unavailable.
+- The implemented agent request actions are `refresh-state` and `run-test-profile`; GitHub actions remain unavailable.
+- Profile add/list/remove use the CLI; the interactive menu currently supports running an existing profile.
 - No automatic file watcher, process-all-projects command, workflow chains, or service/background daemon exists yet.
 - Git status compares with local tracking refs only and does not fetch.
 - Exchange files stored inside a project working tree can appear in Git status; exclude the selected exchange directory if that is undesirable.
 - MCP is planned only after the non-MCP core operational gate (Phase 8). Agent Skills and documented client setup adapters follow MCP in Phases 9–10.
 
-## Next task: Phase 4 — Test profiles and result history
+## Next task: Phase 5 — GitHub read-only integration
 
-Start with [INDEX.md](INDEX.md), then read Phase 4 in [ROADMAP.md](ROADMAP.md), [TDD.md](TDD.md), [ARCHITECTURE.md](ARCHITECTURE.md), and the configuration contract. Implement project-owned named test profiles with executable and argument list kept separate, working directory, timeout, output bounds, and environment allowlist. Execute without a shell; store results and concise reports against the exact tested SHA; reject agent-supplied executable/argument overrides; mark results stale when HEAD changes. Introduce request schema v2 for the configured `profile` field, retain v1 `refresh-state` processing, and keep strict per-version field validation. Add tests for schema compatibility, success, failure, timeout, cancellation, launch error, large output, argument preservation, redaction, and stale SHA. Update docs, STATUS, INDEX, mirror, and create a local phase commit before moving to Phase 5.
+Start with [INDEX.md](INDEX.md), then read Phase 5 in [ROADMAP.md](ROADMAP.md), the GitHub sections in [TDD.md](TDD.md), [ARCHITECTURE.md](ARCHITECTURE.md), and the recorded architecture decisions. Select and document a GitHub API and credential integration via ADR before implementation. Read the selected remote to resolve GitHub.com/Enterprise host and repository identity, then implement read-only PR/review/check snapshots with pagination, rate-limit, missing-auth, permissions, offline errors, freshness, and SHA association. Keep credentials and remote contents out of logs and reports. Add mocked HTTP tests; keep any live check opt-in and read-only. Update docs, STATUS, INDEX, mirror, then commit locally. MCP remains Phase 9, after the operational core phase 8; Agent Skills integration remains after MCP.
 
 ## Handoff rules
 

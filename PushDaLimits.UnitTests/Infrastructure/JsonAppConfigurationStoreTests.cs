@@ -1,4 +1,5 @@
 using PushDaLimits.Core.Configuration;
+using PushDaLimits.Core.TestProfiles;
 using PushDaLimits.Infrastructure.Configuration;
 using PushDaLimits.UnitTests.Helpers;
 using System.Text.Json;
@@ -39,6 +40,7 @@ public sealed class JsonAppConfigurationStoreTests
         Assert.Equal(project.RepositoryPath, loadedProject.RepositoryPath);
         Assert.Equal(project.ExchangeDirectory, loadedProject.ExchangeDirectory);
         Assert.Empty(loadedProject.AllowedAgentActions!);
+        Assert.Empty(loadedProject.TestProfiles!);
     }
 
     [Fact]
@@ -66,6 +68,39 @@ public sealed class JsonAppConfigurationStoreTests
         var loaded = await store.LoadAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(Assert.Single(loaded.Projects).AllowedAgentActions!);
+        Assert.Empty(Assert.Single(loaded.Projects).TestProfiles!);
+    }
+
+    [Fact]
+    public async Task SaveAndLoadPreservesTestProfileArgumentsAndPolicy()
+    {
+        using var temp = new TemporaryDirectory();
+        var path = System.IO.Path.Combine(temp.Path, "config.json");
+        var store = new JsonAppConfigurationStore(path);
+        var profile = new TestProfileRegistration(
+            "fast-tests",
+            "dotnet",
+            ["test", "file with spaces.sln", "--filter", "Name~A Test"],
+            ".",
+            300,
+            ["PATH", "DOTNET_ROOT"])
+        {
+            MaximumOutputCharacters = 8_192
+        };
+        var project = new ProjectRegistration("alpha", "Alpha", temp.Path, temp.Path)
+        {
+            AllowedAgentActions = ["run-test-profile"],
+            TestProfiles = [profile]
+        };
+        await store.SaveAsync(new AppConfiguration { Projects = [project] }, TestContext.Current.CancellationToken);
+
+        var loaded = await store.LoadAsync(TestContext.Current.CancellationToken);
+
+        var loadedProject = Assert.Single(loaded.Projects);
+        var loadedProfile = Assert.Single(loadedProject.TestProfiles!);
+        Assert.Equal(profile.Arguments, loadedProfile.Arguments);
+        Assert.Equal(profile.AllowedEnvironmentVariables, loadedProfile.AllowedEnvironmentVariables);
+        Assert.Equal(profile.MaximumOutputCharacters, loadedProfile.MaximumOutputCharacters);
     }
 
     [Fact]

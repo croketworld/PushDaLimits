@@ -13,5 +13,9 @@ internal enum CliCommandKind
     ProjectDiscover,
     ProjectSync,
     ProjectProcessRequests,
-    ProjectRequestStatus
+    ProjectRequestStatus,
+    ProjectProfileList,
+    ProjectProfileAdd,
+    ProjectProfileRemove,
+    ProjectTest
 }

@@ -3,10 +3,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PushDaLimits.Core.AgentExchange;
+using PushDaLimits.Core.TestProfiles;
 
 namespace PushDaLimits.Infrastructure.AgentExchange;
 
-public sealed class FileAgentExchangeStore : IAgentExchangeStore
+public sealed class FileAgentExchangeStore : IAgentExchangeStore, ITestRunStore
 {
     private const int MaximumQueueFiles = 1_000;
     private const int MaximumReceiptBytes = 32 * 1024;
@@ -17,6 +18,7 @@ public sealed class FileAgentExchangeStore : IAgentExchangeStore
     private const string OutboxName = "outbox";
     private const string StateName = "state";
     private const string OperationsName = "operations";
+    private const string TestsName = "tests";
     private const string LockFileName = ".pushdalimits.lock";
 
     private static readonly UTF8Encoding Utf8NoBom = new(false);
@@ -214,6 +216,39 @@ public sealed class FileAgentExchangeStore : IAgentExchangeStore
         return (markdownRelativePath, jsonRelativePath);
     }
 
+    public async Task<(string MarkdownPath, string JsonPath)> WriteAsync(
+        string exchangeDirectory,
+        TestRunRecord result,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (!IsSafeProjectId(result.ProfileId)
+            || !IsValidSha(result.TestedHeadSha)
+            || !IsToken(result.RunId))
+        {
+            throw new AgentExchangeStorageException("The test result contains an unsafe profile, commit, or run ID.");
+        }
+
+        var layout = PrepareLayout(exchangeDirectory);
+        var profileDirectory = EnsureManagedDirectory(layout.Tests, result.ProfileId);
+        var commitDirectory = EnsureManagedDirectory(profileDirectory, result.TestedHeadSha);
+        var markdownPath = ContainedPath(commitDirectory, result.RunId + ".md");
+        var jsonPath = ContainedPath(commitDirectory, result.RunId + ".json");
+        var markdownRelativePath = $"outbox/{TestsName}/{result.ProfileId}/{result.TestedHeadSha}/{result.RunId}.md";
+        var jsonRelativePath = $"outbox/{TestsName}/{result.ProfileId}/{result.TestedHeadSha}/{result.RunId}.json";
+        var persistedResult = result with
+        {
+            MarkdownPath = markdownRelativePath,
+            JsonPath = jsonRelativePath
+        };
+        var markdown = Utf8NoBom.GetBytes(TestRunReportSerializer.ToMarkdown(persistedResult));
+        var json = Utf8NoBom.GetBytes(TestRunReportSerializer.ToJson(persistedResult));
+
+        await WriteAtomicallyAsync(markdownPath, markdown, cancellationToken).ConfigureAwait(false);
+        await WriteAtomicallyAsync(jsonPath, json, cancellationToken).ConfigureAwait(false);
+        return (markdownRelativePath, jsonRelativePath);
+    }
+
     private static async Task<AgentRequestClaim> ReadClaimAsync(
         string token,
         string path,
@@ -359,7 +394,8 @@ public sealed class FileAgentExchangeStore : IAgentExchangeStore
         var outbox = EnsureManagedDirectory(root, OutboxName);
         var state = EnsureManagedDirectory(outbox, StateName);
         var operations = EnsureManagedDirectory(outbox, OperationsName);
-        return new ExchangeLayout(root, inbox, processing, done, failed, state, operations);
+        var tests = EnsureManagedDirectory(outbox, TestsName);
+        return new ExchangeLayout(root, inbox, processing, done, failed, state, operations, tests);
     }
 
     private static string EnsureManagedDirectory(string parent, string name)
@@ -494,6 +530,9 @@ public sealed class FileAgentExchangeStore : IAgentExchangeStore
         && (char.IsAsciiLetterLower(value[0]) || char.IsAsciiDigit(value[0]))
         && value.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-');
 
+    private static bool IsValidSha(string value) =>
+        value.Length is 40 or 64 && value.All(Uri.IsHexDigit);
+
     private static JsonSerializerOptions CreateJsonOptions()
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
@@ -512,7 +551,8 @@ public sealed class FileAgentExchangeStore : IAgentExchangeStore
         string Done,
         string Failed,
         string State,
-        string Operations);
+        string Operations,
+        string Tests);
 
     private sealed class FileProjectLock : IDisposable
     {

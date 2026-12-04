@@ -1,4 +1,5 @@
 using System.Globalization;
+using PushDaLimits.Core.TestProfiles;
 
 namespace PushDaLimits.Cli;
 
@@ -7,6 +8,10 @@ internal static class CliCommandParser
     private static readonly HashSet<string> ProjectAddOptions = new(
         ["--id", "--name", "--repo", "--exchange-dir", "--remote", "--allow-agent-action"],
         StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> ProfileAddValueOptions = new(
+        ["--id", "--executable", "--working-directory", "--timeout-seconds", "--max-output-chars"],
+        StringComparer.OrdinalIgnoreCase);
+    private const string ProfileAddUsage = "project profile add <project-id> --id <profile-id> --executable <path-or-name> --working-directory <relative-path> --timeout-seconds <1-21600> [--max-output-chars <1024-1048576>] [--arg <value>] [--env <name>] [--allow-request] [--json]";
 
     public static CliParseResult Parse(IList<string> arguments)
     {
@@ -52,6 +57,8 @@ internal static class CliCommandParser
             "SYNC" => ParseProjectSync(arguments),
             "PROCESS-REQUESTS" => ParseProjectProcessRequests(arguments),
             "REQUEST-STATUS" => ParseProjectRequestStatus(arguments),
+            "PROFILE" => ParseProjectProfile(arguments),
+            "TEST" => ParseProjectTest(arguments),
             _ => CliParseResult.Failure($"Unknown project command '{arguments[1]}'.")
         };
     }
@@ -142,6 +149,180 @@ internal static class CliCommandParser
             Id: arguments[2],
             Json: json,
             RequestId: arguments[3]));
+    }
+
+    private static CliParseResult ParseProjectProfile(IList<string> arguments)
+    {
+        if (arguments.Count < 3)
+        {
+            return CliParseResult.Failure("Usage: project profile <add|list|remove> <project-id> [options]");
+        }
+
+        return arguments[2].ToUpperInvariant() switch
+        {
+            "LIST" => ParseProfileList(arguments),
+            "REMOVE" => ParseProfileRemove(arguments),
+            "ADD" => ParseProfileAdd(arguments),
+            _ => CliParseResult.Failure($"Unknown project profile command '{arguments[2]}'.")
+        };
+    }
+
+    private static CliParseResult ParseProfileList(IList<string> arguments)
+    {
+        if (arguments.Count is not (4 or 5)
+            || string.IsNullOrWhiteSpace(arguments[3])
+            || arguments[3].StartsWith("--", StringComparison.Ordinal))
+        {
+            return CliParseResult.Failure("Usage: project profile list <project-id> [--json]");
+        }
+
+        var json = arguments.Count == 5;
+        return json && !Is(arguments[4], "--json")
+            ? CliParseResult.Failure("Usage: project profile list <project-id> [--json]")
+            : CliParseResult.Success(new CliCommand(CliCommandKind.ProjectProfileList, Id: arguments[3], Json: json));
+    }
+
+    private static CliParseResult ParseProfileRemove(IList<string> arguments)
+    {
+        if (arguments.Count is not (5 or 6)
+            || string.IsNullOrWhiteSpace(arguments[3])
+            || arguments[3].StartsWith("--", StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(arguments[4])
+            || arguments[4].StartsWith("--", StringComparison.Ordinal))
+        {
+            return CliParseResult.Failure("Usage: project profile remove <project-id> <profile-id> [--json]");
+        }
+
+        var json = arguments.Count == 6;
+        return json && !Is(arguments[5], "--json")
+            ? CliParseResult.Failure("Usage: project profile remove <project-id> <profile-id> [--json]")
+            : CliParseResult.Success(new CliCommand(
+                CliCommandKind.ProjectProfileRemove,
+                Id: arguments[3],
+                ProfileId: arguments[4],
+                Json: json));
+    }
+
+    private static CliParseResult ParseProfileAdd(IList<string> arguments)
+    {
+        if (arguments.Count < 4 || string.IsNullOrWhiteSpace(arguments[3]) || arguments[3].StartsWith("--", StringComparison.Ordinal))
+        {
+            return CliParseResult.Failure(ProfileAddUsage);
+        }
+
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var profileArguments = new List<string>();
+        var environmentVariables = new List<string>();
+        var json = false;
+        var allowRequest = false;
+        for (var index = 4; index < arguments.Count; index++)
+        {
+            var option = arguments[index];
+            if (Is(option, "--json"))
+            {
+                if (json)
+                {
+                    return CliParseResult.Failure("Option '--json' was supplied more than once.");
+                }
+
+                json = true;
+                continue;
+            }
+
+            if (Is(option, "--allow-request"))
+            {
+                if (allowRequest)
+                {
+                    return CliParseResult.Failure("Option '--allow-request' was supplied more than once.");
+                }
+
+                allowRequest = true;
+                continue;
+            }
+
+            if (Is(option, "--arg") || Is(option, "--env"))
+            {
+                if (++index >= arguments.Count)
+                {
+                    return CliParseResult.Failure($"Option '{option}' requires a value.");
+                }
+
+                (Is(option, "--arg") ? profileArguments : environmentVariables).Add(arguments[index]);
+                continue;
+            }
+
+            if (!ProfileAddValueOptions.Contains(option))
+            {
+                return CliParseResult.Failure($"Unknown project profile add option '{option}'.");
+            }
+
+            if (index + 1 >= arguments.Count || arguments[index + 1].StartsWith("--", StringComparison.Ordinal))
+            {
+                return CliParseResult.Failure($"Option '{option}' requires a value.");
+            }
+
+            if (!values.TryAdd(option, arguments[++index]))
+            {
+                return CliParseResult.Failure($"Option '{option}' was supplied more than once.");
+            }
+        }
+
+        foreach (var required in new[] { "--id", "--executable", "--working-directory", "--timeout-seconds" })
+        {
+            if (!values.TryGetValue(required, out var value) || string.IsNullOrWhiteSpace(value))
+            {
+                return CliParseResult.Failure($"Missing required option '{required}'. Usage: {ProfileAddUsage}");
+            }
+        }
+
+        if (!int.TryParse(values["--timeout-seconds"], NumberStyles.None, CultureInfo.InvariantCulture, out var timeoutSeconds)
+            || timeoutSeconds is < 1 or > TestProfileRegistration.MaximumTimeoutSeconds)
+        {
+            return CliParseResult.Failure($"Option '--timeout-seconds' must be between 1 and {TestProfileRegistration.MaximumTimeoutSeconds}.");
+        }
+
+        var maximumOutput = TestProfileRegistration.DefaultMaximumOutputCharacters;
+        if (values.TryGetValue("--max-output-chars", out var maximumOutputText)
+            && (!int.TryParse(maximumOutputText, NumberStyles.None, CultureInfo.InvariantCulture, out maximumOutput)
+                || maximumOutput is < TestProfileRegistration.MinimumMaximumOutputCharacters or > TestProfileRegistration.MaximumMaximumOutputCharacters))
+        {
+            return CliParseResult.Failure(
+                $"Option '--max-output-chars' must be between {TestProfileRegistration.MinimumMaximumOutputCharacters} and {TestProfileRegistration.MaximumMaximumOutputCharacters}.");
+        }
+
+        return CliParseResult.Success(new CliCommand(
+            CliCommandKind.ProjectProfileAdd,
+            Id: arguments[3],
+            ProfileId: values["--id"],
+            Executable: values["--executable"],
+            WorkingDirectory: values["--working-directory"],
+            TimeoutSeconds: timeoutSeconds,
+            MaximumOutputCharacters: maximumOutput,
+            ProfileArguments: profileArguments,
+            AllowedEnvironmentVariables: environmentVariables,
+            AllowAgentRequest: allowRequest,
+            Json: json));
+    }
+
+    private static CliParseResult ParseProjectTest(IList<string> arguments)
+    {
+        if (arguments.Count is not (4 or 5)
+            || string.IsNullOrWhiteSpace(arguments[2])
+            || arguments[2].StartsWith("--", StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(arguments[3])
+            || arguments[3].StartsWith("--", StringComparison.Ordinal))
+        {
+            return CliParseResult.Failure("Usage: project test <project-id> <profile-id> [--json]");
+        }
+
+        var json = arguments.Count == 5;
+        return json && !Is(arguments[4], "--json")
+            ? CliParseResult.Failure("Usage: project test <project-id> <profile-id> [--json]")
+            : CliParseResult.Success(new CliCommand(
+                CliCommandKind.ProjectTest,
+                Id: arguments[2],
+                ProfileId: arguments[3],
+                Json: json));
     }
 
     private static CliParseResult ParseProjectDiscover(IList<string> arguments)

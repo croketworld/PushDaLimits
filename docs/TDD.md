@@ -112,7 +112,7 @@ The concrete GitHub .NET library, API version, and auth strategy are intentional
 
 ## 9. CLI and menu contract
 
-### Implemented in Phases 1–3
+### Implemented in Phases 1–4
 
 - config init
 - project add, list, show, and remove
@@ -124,26 +124,26 @@ The concrete GitHub .NET library, API version, and auth strategy are intentional
 - `project sync <id> [--json]` for local Markdown/JSON state projections
 - `project process-requests <id> [--json]` and `project request-status <id> <request-id> [--json]` for the bounded version 1 exchange lifecycle
 - `project add --allow-agent-action refresh-state` to opt one project into the implemented read-only action; existing configurations default to an empty allowlist
+- `project profile add/list/remove` and `project test` for configured test profiles; menu option 10 can run an existing profile
+- Schema v2 `run-test-profile` requests that select a configured profile ID; v1 `refresh-state` requests remain supported
 
-Project registration validates IDs, existing absolute directories, duplicate paths, and configuration schema version. Removing an entry never deletes the project or exchange directory. Status is read-only and never fetches. Discovery never registers candidates. When standard input is redirected, launching without a command returns a usage error without prompting.
+Project registration validates IDs, existing absolute directories, duplicate paths, configured profile bounds, and configuration schema version. Removing an entry never deletes the project or exchange directory. Status is read-only and never fetches. Discovery never registers candidates. When standard input is redirected, launching without a command returns a usage error without prompting.
 
 ### Planned in later phases
 
-- tests run using a named profile
-- test-profile requests through a new v2 envelope, retaining strict schema v1 support for `refresh-state`
-- additional request actions beyond the Phase 3 `refresh-state` action
+- additional request actions beyond v1 `refresh-state` and v2 `run-test-profile`
 - GitHub pull request status, ensure, and checks
 - watch for new exchange requests
 - MCP serve, added only in the MCP phase
 
 Interactive mode may ask configuration questions. Script mode must never wait for stdin. Provide JSON output for agents and automation, stable exit codes, cancellation, timeout, and a concise human-readable error on stderr.
 
-Implemented exit categories are 0 for command success, 1 for an unexpected application failure, 2 for usage/configuration/not-found errors, 4 for Git dependency/repository failures, 5 for agent-exchange storage/lock failures, and 130 for cancellation. Per-request rejection and failure outcomes are durable receipts returned within a successful batch command; they do not represent a failure to run the CLI operation. Freeze the complete mapping with CLI contract tests before public release.
+Implemented exit categories include 0 for command success, 1 for an unexpected application failure, 2 for usage/configuration/not-found errors, 3 for a failed, stale, or unstartable test run, 4 for Git dependency/repository failures, 5 for agent-exchange storage/lock failures, and 130 for cancellation. Per-request rejection and failure outcomes are durable receipts returned within a successful batch command; they do not represent a failure to run the CLI operation. Freeze the complete mapping with CLI contract tests before public release.
 ## 10. Agent exchange
 
-Phase 3 implements requests as Markdown files with a strict JSON metadata comment and freeform Markdown context. The JSON block determines all machine behavior; the Markdown body does not grant capabilities. Schema v1 supports only `refresh-state`; the parser checks schema/version, field uniqueness, encoding, size, registered project, explicit action allowlist, branch, expected SHA, and idempotency. Reports and receipts are bounded deterministic Markdown/JSON projections. See [Agent exchange contract](AGENT_EXCHANGE.md) for the exact field and storage rules.
+Requests are UTF-8 Markdown files with a strict JSON metadata comment and inert freeform context. Schema v1 supports `refresh-state`; schema v2 adds `run-test-profile` and a configured profile ID. Both versions validate the envelope, fields, project, explicit action allowlist, branch, expected SHA, and idempotency. V2 cannot carry an executable, process argument, environment value, or working directory. Reports, test results, and receipts are bounded Markdown/JSON projections. See [Agent exchange contract](AGENT_EXCHANGE.md) for the exact field and storage rules.
 
-Reports include the HEAD SHA, timestamps, data freshness, and explicit unavailable states. Keep default responses small. Do not copy entire diffs, full test logs, environment variables, or secrets into agent context. See [Agent exchange contract](AGENT_EXCHANGE.md).
+Reports include the HEAD SHA, timestamps, data freshness, and explicit unavailable states. Test profiles require a clean checkout before launch and verify repository state afterward. Bound both output streams, redact values inherited from allowlisted environment variables, and mark a result stale if HEAD or working-tree state changed. Keep default responses small. Do not copy entire diffs, unbounded logs, environment variables, or secrets into agent context. See [Agent exchange contract](AGENT_EXCHANGE.md).
 
 ## 11. Test-driven development policy
 
@@ -158,7 +158,7 @@ Reports include the HEAD SHA, timestamps, data freshness, and explicit unavailab
 
 ### Test layers
 
-- **Unit:** state comparisons, config validation, request parsing, policy decisions, idempotency, Markdown rendering, exit mapping, filesystem queue and receipt behavior.
+- **Unit:** state comparisons, config validation, request parsing, policy decisions, idempotency, Markdown rendering, exit mapping, filesystem queue and receipt behavior, test profile lifecycle and process outcomes.
 - **Contract:** versioned request schemas, CLI JSON output, GitHub typed responses, MCP tool and resource schemas, skill package metadata.
 - **Integration:** temporary working/bare Git repositories, real Git process invocation, test-profile process execution, filesystem watcher behavior, mocked GitHub HTTP.
 - **End-to-end:** CLI/menu flow from project registration to state report; eventually MCP client request through the same use case.
@@ -168,7 +168,7 @@ Automated tests must not require personal GitHub credentials or mutate a real re
 
 ### Test fixtures
 
-Use generated temporary repositories and fixed commit graphs for ahead/behind scenarios. Use fixture requests for every supported schema version. Mock clocks, GitHub responses, and process outcomes where deterministic assertions are required.
+Use generated temporary repositories and fixed commit graphs for ahead/behind scenarios. Use fixture requests for every supported schema version. The harmless `PushDaLimits.TestProcess` helper covers real child process behavior without running repository-provided commands. Mock clocks, GitHub responses, and process outcomes where deterministic assertions are required.
 
 ### Phase gate commands
 
