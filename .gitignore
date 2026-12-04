@@ -21,3 +21,14 @@ Thumbs.db
 
 # Local package cache
 .nuget/
+/docs/AGENT_EXCHANGE.md
+/docs/ARCHITECTURE.md
+/docs/CONFIGURATION.md
+/docs/DECISIONS.md
+/docs/INDEX.md
+/docs/PHASE2_AUDIT.md
+/docs/PROJECT_BRIEF.md
+/docs/README_TEMPLATE.md
+/docs/ROADMAP.md
+/docs/STATUS.md
+/docs/TDD.md
